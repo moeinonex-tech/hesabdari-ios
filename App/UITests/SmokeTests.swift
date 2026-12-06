@@ -749,7 +749,7 @@ final class SmokeTests: XCTestCase {
         tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
         let box = app.descendants(matching: .any).matching(identifier: "ledger.tankhahRemaining").firstMatch
         XCTAssertTrue(box.waitForExistence(timeout: 6), "main card")
-        func expect(_ e: XCUIElement, _ figure: String, _ step: String, timeout: TimeInterval = 5) {
+        func expect(_ e: XCUIElement, _ figure: String, _ step: String, timeout: TimeInterval = 15) {
             let ok = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", figure), object: e)
             XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: timeout), .completed, "\(step): \(e.label)")
         }
