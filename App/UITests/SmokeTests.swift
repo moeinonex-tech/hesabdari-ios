@@ -836,6 +836,38 @@ final class SmokeTests: XCTestCase {
         alive("pick rows")
     }
 
+    /// diagnosis: the ledger in the state left by the bulk-delete test (one category left), drawn from the start
+    func testLedgerWithOneCategoryLeft() {
+        app.terminate()
+        let one = Self.fixture.split(separator: "\n").filter { l in !["\"e2\"", "\"e3\"", "\"e6\""].contains { l.contains("\"id\": " + $0) } }
+            .joined(separator: "\n")
+        app.launchEnvironment["UITEST_STATE"] = one
+        app.launch()
+        tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
+        sleep(2)
+        for _ in 0..<5 { app.swipeUp() }
+        sleep(2)
+        alive("ledger with one category")
+    }
+
+    /// diagnosis: the same three rows deleted one by one from the row menu (no bulk delete)
+    func testDeleteThreeRowsOneByOne() {
+        tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
+        for name in ["میلگرد", "نهار کارگران", "پاداش ویژه"] {
+            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", name, "«")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 6), name)
+            waitForUndoBannerToGo()
+            bringAboveDock(row)
+            row.press(forDuration: 1.2)
+            tap(app.buttons["حذف"].firstMatch, "delete " + name)
+            sleep(2)
+            alive("after deleting " + name)
+        }
+        for _ in 0..<5 { app.swipeUp() }
+        sleep(2)
+        alive("three rows deleted one by one")
+    }
+
     /// leaving a selection: the bar's «لغو» and the picked row's «لغو انتخاب»
     func testCancelSelection() {
         tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")

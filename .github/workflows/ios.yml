@@ -10,6 +10,10 @@ on:
         description: "Build and upload to TestFlight"
         type: boolean
         default: true
+      only:
+        description: "Only these UI tests (comma-separated names, e.g. testA,testB); empty = all. Never uploads."
+        type: string
+        default: ""
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -72,8 +76,12 @@ jobs:
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
           echo "::notice title=simulator::$UDID"
+          ONLY_ARGS=()
+          IFS=',' read -ra NAMES <<< "${{ inputs.only }}"
+          for n in "${NAMES[@]}"; do n=$(echo "$n" | xargs); [ -n "$n" ] && ONLY_ARGS+=("-only-testing:HesabdariUITests/SmokeTests/$n"); done
+          echo "::notice title=ui tests::${ONLY_ARGS[*]:-all}"
           xcodebuild test -project Hesabdari.xcodeproj -scheme Hesabdari -destination "id=$UDID" \
-            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" \
+            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" "${ONLY_ARGS[@]}" \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= 2>&1 | tee "$RUNNER_TEMP/ui.log"
       - name: Diagnostics from the UI tests
         if: always()
@@ -134,7 +142,7 @@ jobs:
     if: >-
       github.event_name != 'pull_request' &&
       vars.TESTFLIGHT_ENABLED == 'true' &&
-      (github.event_name == 'push' || inputs.testflight)
+      (github.event_name == 'push' || (inputs.testflight && inputs.only == ''))
     runs-on: macos-26
     timeout-minutes: 45
     env:
