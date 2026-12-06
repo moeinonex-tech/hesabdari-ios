@@ -237,8 +237,10 @@ enum KeyboardAccessory {
     }
 
     static func attach(to f: UITextField) {
-        guard pads.contains(f.keyboardType), f.inputAccessoryView == nil else { return }
-        let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        // SwiftUI's own fields come with an empty accessory host of their own (the app has no SwiftUI keyboard
+        // toolbars), so ours replaces anything that is not already ours
+        guard pads.contains(f.keyboardType), !(f.inputAccessoryView is CloseBar) else { return }
+        let bar = CloseBar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
         bar.semanticContentAttribute = .forceRightToLeft
         let close = UIBarButtonItem(title: "بستن", primaryAction: UIAction { [weak f] _ in f?.resignFirstResponder() })
         close.style = .done
@@ -248,4 +250,6 @@ enum KeyboardAccessory {
         f.inputAccessoryView = bar
         f.reloadInputViews()
     }
+
+    final class CloseBar: UIToolbar {}
 }

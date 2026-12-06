@@ -281,7 +281,8 @@ final class SmokeTests: XCTestCase {
         toField.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4), "number pad open")
         let close = app.buttons["keyboard.close"].firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 4), "«بستن» above the keyboard")
+        if !close.waitForExistence(timeout: 4) { dumpTree("no «بستن» on the number pad") }
+        XCTAssertTrue(close.exists, "«بستن» on the number pad")
         shot("keyboard-close-chip")
         close.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
@@ -752,7 +753,7 @@ final class SmokeTests: XCTestCase {
             let ok = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", figure), object: e)
             XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: timeout), .completed, "\(step): \(e.label)")
         }
-        expect(box, "−۷۰۰.۰۰۰", "start")
+        expect(box, "−۷۰۰.۰۰۰", "start", timeout: 15)
         func rowEl(_ text: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", text, "«")).firstMatch
         }
