@@ -727,6 +727,94 @@ final class SmokeTests: XCTestCase {
         alive("home tankhah")
     }
 
+    /// transactions card «انتخاب»: pick rows (check marks, a bar with the count and sum); long-press a picked row →
+    /// only «ورود به ماشین حساب» and «حذف»; the calculator adds the picked rows and a typed commission percent;
+    /// delete asks first, counts down 5 s (cancel keeps everything), then removes exactly the picked rows
+    func testPickRowsCalculatorAndBulkDelete() {
+        tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
+        let box = app.descendants(matching: .any).matching(identifier: "ledger.tankhahRemaining").firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 6), "main card")
+        func expect(_ e: XCUIElement, _ figure: String, _ step: String, timeout: TimeInterval = 5) {
+            let ok = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", figure), object: e)
+            XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: timeout), .completed, "\(step): \(e.label)")
+        }
+        expect(box, "−۷۰۰.۰۰۰", "start")
+        func rowEl(_ text: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", text, "«")).firstMatch
+        }
+        let steel = rowEl("میلگرد"), lunch = rowEl("نهار کارگران")
+        XCTAssertTrue(steel.waitForExistence(timeout: 5))
+        waitForUndoBannerToGo()
+
+        // 1) «انتخاب» from the menu, then a tap adds another row
+        bringAboveDock(steel)
+        steel.press(forDuration: 1.2)
+        tap(app.buttons["انتخاب"].firstMatch, "menu «انتخاب»")
+        let summary = app.descendants(matching: .any).matching(identifier: "pick.summary").firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5), "selection bar")
+        expect(summary, "۱ ردیف", "one picked")
+        bringAboveDock(lunch)
+        lunch.tap()
+        expect(summary, "۲ ردیف", "two picked")
+        expect(summary, "۲.۸۰۰.۰۰۰", "sum of the picked rows")
+        let ticks = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'pick.' AND label == 'انتخاب‌شده'"))
+        XCTAssertEqual(ticks.count, 2, "two check marks")
+        shot("picked-rows")
+
+        // 2) a picked row's menu: only the calculator and delete
+        bringAboveDock(steel)
+        steel.press(forDuration: 1.2)
+        let toCalc = app.buttons["ورود به ماشین حساب"].firstMatch
+        XCTAssertTrue(toCalc.waitForExistence(timeout: 4), "«ورود به ماشین حساب»")
+        XCTAssertTrue(app.buttons["حذف ۲ ردیف انتخابی"].exists, "«حذف»")
+        XCTAssertFalse(app.buttons["ویرایش"].exists, "no «ویرایش» on a picked row")
+        toCalc.tap()
+        XCTAssertTrue(app.navigationBars["ماشین حساب"].waitForExistence(timeout: 5), "calculator")
+        let picksTotal = app.staticTexts.matching(identifier: "range.total").matching(NSPredicate(format: "label CONTAINS %@", "۲.۸۰۰.۰۰۰")).firstMatch
+        XCTAssertTrue(picksTotal.waitForExistence(timeout: 4), "the calculator holds the picked rows")
+        let pct = app.textFields["calc.percent.sheet"].firstMatch
+        XCTAssertTrue(pct.waitForExistence(timeout: 4))
+        pct.tap(); pct.typeText("10")
+        expect(app.staticTexts["calc.commission.sheet"].firstMatch, "۲۸۰.۰۰۰", "commission 10% of 2,800,000")
+        expect(app.staticTexts["calc.totalWithCommission.sheet"].firstMatch, "۳.۰۸۰.۰۰۰", "with commission")
+        shot("calculator-picked")
+        tap(app.buttons["calc.close"].firstMatch, "close calculator")
+        sleep(1)
+        expect(box, "−۷۰۰.۰۰۰", "the calculator saved nothing")
+
+        // 3) delete: warning → countdown → cancel keeps everything
+        func askDelete() {
+            let del = app.buttons["pick.delete"].firstMatch
+            XCTAssertTrue(del.waitForExistence(timeout: 4))
+            del.tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 4), "warning first")
+            XCTAssertTrue(alert.label.contains("حذف ۲ ردیف"), alert.label)
+            alert.buttons["حذف"].tap()
+        }
+        askDelete()
+        let count = app.staticTexts["delete.countdown"].firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 3), "countdown")
+        shot("delete-countdown")
+        app.buttons["delete.cancel"].firstMatch.tap()
+        sleep(6)
+        expect(box, "−۷۰۰.۰۰۰", "cancelled: nothing deleted")
+        XCTAssertTrue(steel.exists && lunch.exists, "rows kept")
+        expect(summary, "۲ ردیف", "still picked")
+
+        // 4) delete for real: after 5 s exactly the two rows go (7,000,000 − 4,900,000 = 2,100,000)
+        askDelete()
+        XCTAssertTrue(count.waitForExistence(timeout: 3))
+        expect(box, "۲.۱۰۰.۰۰۰", "deleted after the countdown", timeout: 12)
+        XCTAssertFalse(box.label.contains("−"), box.label)
+        XCTAssertFalse(rowEl("میلگرد").exists, "row «میلگرد» gone")
+        XCTAssertFalse(rowEl("نهار کارگران").exists, "row «نهار کارگران» gone")
+        XCTAssertTrue(rowEl("سیمان تیپ دو").exists, "other rows stay")
+        XCTAssertFalse(summary.exists, "selection cleared")
+        shot("deleted-picked")
+        alive("pick rows")
+    }
+
     /// a ledger without tankhah: the main card looks as before (no tankhah remainder)
     func testNoTankhahRemainderWithoutTankhah() {
         app.terminate()

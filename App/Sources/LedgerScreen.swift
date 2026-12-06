@@ -124,6 +124,13 @@ struct LedgerHomeView: View {
     @State private var editingCards = false
     @State private var showPassword = false
     @State private var password = ""
+    // «انتخاب» in the transactions card: picked rows (ids, in the order picked), the calculator on them, bulk delete
+    @State private var picked: [String] = []
+    @State private var showCalc = false
+    @State private var confirmBulkDelete = false
+    @State private var pendingDeleteIds: [String] = []
+    @State private var deleteCountdown: Int?
+    @State private var deleteTask: Task<Void, Never>?
 
     private var accountId: String? { model.activeAccountId }
 
@@ -186,7 +193,51 @@ struct LedgerHomeView: View {
         .scrollsToTopOnDockTap(.ledger)
         .pageSwipe(.ledger, $showIncome, [false, true], enabled: account != nil)
         .toolbar(.hidden, for: .navigationBar)
-        .overlay(alignment: .bottom) { UndoBanner(model: model).padding(.bottom, AppShell.dockClearance) }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 8) {
+                if !picked.isEmpty && deleteCountdown == nil, let a = account, !showIncome { selectionBar(a) }
+                UndoBanner(model: model)
+            }
+            .padding(.bottom, AppShell.dockClearance)
+            .animation(.snappy, value: picked.isEmpty)
+        }
+        .overlay { if let n = deleteCountdown { deleteCountdownView(n) } }
+        .alert("حذف " + Money.persianDigits(pendingDeleteIds.count) + " ردیف؟", isPresented: $confirmBulkDelete) {
+            Button("حذف", role: .destructive) { startDeleteCountdown() }
+            Button("انصراف", role: .cancel) { pendingDeleteIds = [] }
+        } message: {
+            Text(bulkDeleteMessage)
+        }
+        .sheet(isPresented: $showCalc) {
+            Themed {
+                NavigationStack {
+                    ScrollView {
+                        if let a = account {
+                            RangeSumCard(model: model, accountId: a.id, picked: picked, startPicked: true, accountPercent: a.percent)
+                                .padding(16)
+                        }
+                    }
+                    .background(AppBackground())
+                    .navigationTitle("ماشین حساب")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            HeaderIconButton(icon: "checkmark", prominent: true) { showCalc = false }
+                                .accessibilityIdentifier("calc.close")
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .onChange(of: accountId) { _, _ in clearPicked() }
+        .onChange(of: model.stateVersion) { _, _ in
+            // rows deleted elsewhere (or by undo) leave the selection
+            guard !picked.isEmpty, let id = accountId else { return }
+            let alive = Set(model.rows(accountId: id).map(\.rowId))
+            if picked.contains(where: { !alive.contains($0) }) { picked.removeAll { !alive.contains($0) } }
+        }
+        .onDisappear { cancelDeleteCountdown() }
         .sheet(item: Binding(get: { budgetAccount.map { IdBox(id: $0) } }, set: { budgetAccount = $0?.id })) { b in
             NavigationStack {
                 BudgetEditor(title: "بودجه‌ی دفتر", current: model.budget(accountId: b.id)) { _ = model.setAccountBudget(b.id, $0) }
@@ -318,7 +369,7 @@ struct LedgerHomeView: View {
             })
         }
         cards.append(DeckCard("rangeSum", "جمع ردیف‌ها (ماشین حساب)", "plus.forwardslash.minus") {
-            RangeSumCard(model: model, accountId: a.id)
+            RangeSumCard(model: model, accountId: a.id, picked: picked, accountPercent: a.percent)
         })
         if model.hasTankhah(a.id) {
             cards.append(DeckCard("tankhah", "تنخواه به تفکیک طرف حساب", "person.2") {
@@ -363,18 +414,191 @@ struct LedgerHomeView: View {
     }
 
     private func ledgerRow(_ r: LedgerRowVM, _ colors: [String: Color]) -> some View {
-        LedgerRowLine(row: r, color: colors[r.category] ?? model.categoryColor(r.category), detailed: true)
-            .onTapGesture { guarded(r) { sheet = .edit(r) } }
-            .contextMenu {
+        let selecting = !picked.isEmpty
+        let on = picked.contains(r.rowId)
+        return HStack(spacing: 8) {
+            if selecting {
+                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(on ? AnyShapeStyle(t.accent) : AnyShapeStyle(t.soft.opacity(0.45)))
+                    .symbolEffect(.bounce, value: on)
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel(on ? "انتخاب‌شده" : "انتخاب‌نشده")
+                    .accessibilityIdentifier("pick." + Money.persianDigits(r.number))
+            }
+            LedgerRowLine(row: r, color: colors[r.category] ?? model.categoryColor(r.category), detailed: true)
+        }
+        .padding(.horizontal, selecting ? 6 : 0).padding(.vertical, selecting ? 3 : 0)
+        .background(on ? t.accent.opacity(0.10) : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(Rectangle())
+        .animation(.snappy, value: on)
+        .animation(.snappy, value: selecting)
+        .onTapGesture {
+            if selecting { togglePick(r) } else { guarded(r) { sheet = .edit(r) } }
+        }
+        .contextMenu {
+            if on {
+                // picked rows: the calculator on all of them, or delete all of them (warning, then 5 s to cancel)
+                Button { showCalc = true } label: { Label("ورود به ماشین حساب", systemImage: "plus.forwardslash.minus") }
+                Button(role: .destructive) { askBulkDelete() } label: {
+                    Label("حذف " + Money.persianDigits(picked.count) + " ردیف انتخابی", systemImage: "trash")
+                }
+            } else {
                 Button { guarded(r) { sheet = .edit(r) } } label: { Label("ویرایش", systemImage: "pencil") }
                 if r.kind != .commission {
                     // a new row like this one, dated today (the old row is not touched, so no lock or link check)
                     Button { sheet = .duplicate(r) } label: { Label("ثبت مشابه", systemImage: "plus.square.on.square") }
                 }
+                Button { togglePick(r) } label: { Label("انتخاب", systemImage: "checkmark.circle") }
                 Button(role: .destructive) {
                     guarded(r) { if model.delete(rowId: r.rowId) { Haptics.warning() } }
                 } label: { Label("حذف", systemImage: "trash") }
             }
+        }
+    }
+
+    // MARK: picked rows
+
+    private func togglePick(_ r: LedgerRowVM) {
+        Haptics.tap()
+        withAnimation(.snappy) {
+            if let i = picked.firstIndex(of: r.rowId) { picked.remove(at: i) } else { picked.append(r.rowId) }
+        }
+    }
+
+    private func clearPicked() {
+        withAnimation(.snappy) { picked = [] }
+    }
+
+    private func selectionBar(_ a: AccountImportSummary) -> some View {
+        let s = LedgerOps.pickedSum(model.state, accountId: a.id, rowIds: Set(picked))
+        return HStack(spacing: 10) {
+            Button { clearPicked() } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(t.soft)
+                    .frame(width: 30, height: 30).background(t.ink.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("لغو انتخاب")
+            .accessibilityIdentifier("pick.cancel")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Money.persianDigits(picked.count) + " ردیف انتخاب شد").font(AppFont.bold(13)).foregroundStyle(t.ink)
+                Text("جمع " + Money.persianDigits(Money.format(s.expenses + s.rewards)) + " تومان")
+                    .font(AppFont.caption).foregroundStyle(t.soft)
+                    .contentTransition(.numericText())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("pick.summary")
+            Spacer(minLength: 6)
+            Button { showCalc = true } label: {
+                Image(systemName: "plus.forwardslash.minus").font(.system(size: 15, weight: .bold)).foregroundStyle(t.accent)
+                    .frame(width: 38, height: 34).background(t.accent.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("ورود به ماشین حساب")
+            .accessibilityIdentifier("pick.calc")
+            Button { askBulkDelete() } label: {
+                Image(systemName: "trash").font(.system(size: 15, weight: .bold)).foregroundStyle(t.danger)
+                    .frame(width: 38, height: 34).background(t.danger.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("حذف ردیف‌های انتخابی")
+            .accessibilityIdentifier("pick.delete")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .glassCard(padding: 0)
+        .padding(.horizontal, 16)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private var bulkDeleteMessage: String {
+        guard let id = accountId else { return "" }
+        let s = LedgerOps.pickedSum(model.state, accountId: id, rowIds: Set(pendingDeleteIds))
+        return "جمع این ردیف‌ها " + Money.persianDigits(Money.format(s.expenses + s.rewards + s.commissionPaid + s.tankhah))
+            + " تومان است. بعد از «حذف»، ۵ ثانیه فرصت لغو دارید؛ بعد از حذف هم «برگرداندن» کار می‌کند."
+    }
+
+    /// linked rows (a check or a debt) are never deleted from here; old rows ask for the password first
+    private func askBulkDelete() {
+        guard let id = accountId, !picked.isEmpty else { return }
+        let rows = model.rows(accountId: id).filter { picked.contains($0.rowId) }
+        let linked = rows.filter(\.isLinked).count
+        if linked > 0 {
+            model.errorMessage = Money.persianDigits(linked) + " ردیف از انتخاب‌ها به چک یا بدهی وصل است و از اینجا حذف نمی‌شود. اول آن‌ها را از انتخاب بردارید."
+            return
+        }
+        let ids = rows.map(\.rowId)
+        let go = { pendingDeleteIds = ids; confirmBulkDelete = true }
+        if rows.contains(where: { model.isLocked($0.dateValue) }) {
+            pendingLocked = go
+            showPassword = true
+        } else {
+            go()
+        }
+    }
+
+    private func startDeleteCountdown() {
+        let ids = pendingDeleteIds
+        guard !ids.isEmpty else { return }
+        deleteTask?.cancel()
+        withAnimation(.snappy) { deleteCountdown = 5 }
+        Haptics.warning()
+        deleteTask = Task { @MainActor in
+            for left in stride(from: 4, through: 0, by: -1) {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                withAnimation(.snappy) { deleteCountdown = left }
+                if left > 0 { Haptics.tap() }
+            }
+            if Task.isCancelled { return }
+            withAnimation(.snappy) { deleteCountdown = nil }
+            pendingDeleteIds = []
+            if model.deleteRows(ids) {
+                Haptics.warning()
+                withAnimation(.snappy) { picked.removeAll { ids.contains($0) } }
+            }
+        }
+    }
+
+    private func cancelDeleteCountdown() {
+        deleteTask?.cancel()
+        deleteTask = nil
+        if deleteCountdown != nil {
+            withAnimation(.snappy) { deleteCountdown = nil }
+            pendingDeleteIds = []
+        }
+    }
+
+    private func deleteCountdownView(_ n: Int) -> some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            VStack(spacing: 14) {
+                ZStack {
+                    Circle().stroke(t.danger.opacity(0.18), lineWidth: 7)
+                    Circle().trim(from: 0, to: CGFloat(n) / 5)
+                        .stroke(t.danger, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 1), value: n)
+                    Text(Money.persianDigits(n)).font(AppFont.heavy(34)).foregroundStyle(t.danger)
+                        .contentTransition(.numericText(countsDown: true))
+                        .accessibilityIdentifier("delete.countdown")
+                }
+                .frame(width: 88, height: 88)
+                Text("حذف " + Money.persianDigits(pendingDeleteIds.count) + " ردیف…").font(AppFont.bold(16)).foregroundStyle(t.ink)
+                Button {
+                    Haptics.tap()
+                    cancelDeleteCountdown()
+                } label: {
+                    Text("لغو حذف").font(AppFont.bold(15)).foregroundStyle(.white)
+                        .padding(.horizontal, 28).padding(.vertical, 11)
+                        .background(t.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("delete.cancel")
+            }
+            .glassCard(padding: 24)
+            .padding(40)
+        }
+        .transition(.opacity)
     }
 
     private func guarded(_ r: LedgerRowVM, _ action: @escaping () -> Void) {

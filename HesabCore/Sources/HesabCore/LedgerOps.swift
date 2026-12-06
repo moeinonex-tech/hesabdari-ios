@@ -619,3 +619,54 @@ extension LedgerOps {
         return r
     }
 }
+
+extension LedgerOps {
+    /// The ledger card's calculator on rows picked one by one (the transactions card's «انتخاب»): the same
+    /// classification as `rangeSum` (expenses, rewards, commission payments and تنخواه apart), on any set of rows.
+    /// from / to are the smallest and largest row numbers picked. Read-only.
+    public static func pickedSum(_ state: [String: JSONValue], accountId: String, rowIds: Set<String>) -> RowRangeSum {
+        let mine = array(state, "expenses").filter { $0["accountId"]?.idString == accountId }
+        let sorted = mine.enumerated().sorted { a, b in
+            let da = ImportAnalyzer.date(a.element["date"]), db = ImportAnalyzer.date(b.element["date"])
+            if da != db { return da < db }
+            let ta = a.element["ts"]?.intValue ?? 0, tb = b.element["ts"]?.intValue ?? 0
+            if ta != tb { return ta < tb }
+            return a.offset < b.offset
+        }.map(\.element)
+        var r = RowRangeSum(from: 0, to: 0, rowCount: 0, expenses: 0, expenseCount: 0, rewards: 0, rewardCount: 0,
+                            commissionPaid: 0, commissionCount: 0, tankhah: 0, tankhahCount: 0, firstDesc: "", lastDesc: "")
+        var picked: [(Int, JSONValue)] = []
+        for (i, e) in sorted.enumerated() where e["id"]?.idString.map(rowIds.contains) == true { picked.append((i + 1, e)) }
+        guard let first = picked.first, let last = picked.last else { return r }
+        for (_, e) in picked {
+            let t = ImportAnalyzer.toman(e)
+            if e["type"]?.stringValue == "tankhah" { r.tankhah += t; r.tankhahCount += 1 }
+            else if e["commissionSettlementId"]?.idString != nil || ImportAnalyzer.isManualCommission(e) { r.commissionPaid += t; r.commissionCount += 1 }
+            else if e["reward"]?.isTruthy ?? false { r.rewards += t; r.rewardCount += 1 }
+            else { r.expenses += t; r.expenseCount += 1 }
+        }
+        r.from = first.0; r.to = last.0; r.rowCount = picked.count
+        func d(_ e: JSONValue) -> String {
+            let s = (e["desc"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces)
+            return s.isEmpty ? (e["type"]?.stringValue == "tankhah" ? "تنخواه" : "—") : s
+        }
+        r.firstDesc = d(first.1); r.lastDesc = d(last.1)
+        return r
+    }
+
+    /// commission at a chosen percent on an amount — the calculator's preview, with the app's own rounding
+    /// (the same `Money.jsRound` as the commission of a ledger). Nothing is saved.
+    public static func calculatorCommission(base: Int, percent: Double) -> Int {
+        guard base > 0, percent > 0 else { return 0 }
+        return Money.jsRound(Double(base) * percent / 100)
+    }
+}
+
+extension LedgerOps {
+    /// Several rows deleted in one change (one save, one undo): each one exactly as `deleteExpense` deletes it.
+    public static func deleteExpenses(_ state: [String: JSONValue], ids: [String]) throws -> [String: JSONValue] {
+        var s = state
+        for id in ids { s = try deleteExpense(s, id: id) }
+        return s
+    }
+}
