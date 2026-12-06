@@ -526,8 +526,7 @@ final class SmokeTests: XCTestCase {
         tap(app.buttons["کیف کارت"].firstMatch, "dock cards")
         let card = labelled("بانک ملت")
         XCTAssertTrue(card.waitForExistence(timeout: 8), "card")
-        card.press(forDuration: 1.2)
-        tap(app.buttons["اشتراک به صورت عکس"].firstMatch, "share as image")
+        menu(card, "اشتراک به صورت عکس", "share as image")
         let save = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Save Image' OR label == 'ذخیره‌ی تصویر'")).firstMatch
         if !save.waitForExistence(timeout: 10) { dumpTree("no Save Image in the share sheet") }
         XCTAssertTrue(save.exists, "Save Image")
@@ -760,8 +759,7 @@ final class SmokeTests: XCTestCase {
 
         // 1) «انتخاب» from the menu, then a tap adds another row
         bringAboveDock(steel)
-        steel.press(forDuration: 1.2)
-        tap(app.buttons["انتخاب"].firstMatch, "menu «انتخاب»")
+        menu(steel, "انتخاب", "menu «انتخاب»")
         let summary = app.descendants(matching: .any).matching(identifier: "pick.summary").firstMatch
         XCTAssertTrue(summary.waitForExistence(timeout: 5), "selection bar")
         expect(summary, "۱ ردیف", "one picked")
@@ -778,9 +776,9 @@ final class SmokeTests: XCTestCase {
 
         // 2) a picked row's menu: only the calculator and delete
         bringAboveDock(steel)
-        steel.press(forDuration: 1.2)
         let toCalc = app.buttons["ورود به ماشین حساب"].firstMatch
-        XCTAssertTrue(toCalc.waitForExistence(timeout: 4), "«ورود به ماشین حساب»")
+        for _ in 0..<3 where !toCalc.exists { steel.press(forDuration: 1.3); _ = toCalc.waitForExistence(timeout: 3) }
+        XCTAssertTrue(toCalc.exists, "«ورود به ماشین حساب»")
         XCTAssertTrue(app.buttons["حذف ۳ ردیف انتخابی"].exists, "«حذف»")
         XCTAssertTrue(app.buttons["لغو انتخاب"].exists, "«لغو انتخاب»")
         XCTAssertFalse(app.buttons["ویرایش"].exists, "no «ویرایش» on a picked row")
@@ -868,6 +866,21 @@ final class SmokeTests: XCTestCase {
         alive("three rows deleted one by one")
     }
 
+    /// long-press until the menu item shows (the simulator sometimes takes a long press as a tap or a scroll)
+    private func menu(_ el: XCUIElement, _ item: String, _ step: String) {
+        let button = app.buttons[item].firstMatch
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                if app.buttons["Close"].exists { app.buttons["Close"].tap() }
+                sleep(1)
+                bringAboveDock(el)
+            }
+            el.press(forDuration: 1.3)
+            if button.waitForExistence(timeout: 3) { break }
+        }
+        tap(button, step)
+    }
+
     /// leaving a selection: the bar's «لغو» and the picked row's «لغو انتخاب»
     func testCancelSelection() {
         tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
@@ -877,8 +890,7 @@ final class SmokeTests: XCTestCase {
         let summary = app.descendants(matching: .any).matching(identifier: "pick.summary").firstMatch
         func pick() {
             bringAboveDock(steel)
-            steel.press(forDuration: 1.2)
-            tap(app.buttons["انتخاب"].firstMatch, "menu «انتخاب»")
+            menu(steel, "انتخاب", "menu «انتخاب»")
             XCTAssertTrue(summary.waitForExistence(timeout: 5), "selection bar")
         }
         pick()
@@ -887,8 +899,7 @@ final class SmokeTests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 4), .completed, "selection ended by «لغو»")
         pick()
         bringAboveDock(steel)
-        steel.press(forDuration: 1.2)
-        tap(app.buttons["لغو انتخاب"].firstMatch, "menu «لغو انتخاب»")
+        menu(steel, "لغو انتخاب", "menu «لغو انتخاب»")
         let gone2 = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: summary)
         XCTAssertEqual(XCTWaiter().wait(for: [gone2], timeout: 4), .completed, "selection ended from the menu")
         alive("cancel selection")
