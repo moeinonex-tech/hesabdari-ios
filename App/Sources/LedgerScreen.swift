@@ -555,11 +555,17 @@ struct LedgerHomeView: View {
                 if left > 0 { Haptics.tap() }
             }
             if Task.isCancelled { return }
-            withAnimation(.snappy) { deleteCountdown = nil }
-            pendingDeleteIds = []
-            if model.deleteRows(ids) {
-                Haptics.warning()
-                withAnimation(.snappy) { picked.removeAll { ids.contains($0) } }
+            // one update without animation: the ledger's charts (Swift Charts) stop the app when categories vanish
+            // inside an animated update (seen in the simulator after deleting several rows)
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                deleteCountdown = nil
+                pendingDeleteIds = []
+                if model.deleteRows(ids) {
+                    Haptics.warning()
+                    picked.removeAll { ids.contains($0) }
+                }
             }
         }
     }
