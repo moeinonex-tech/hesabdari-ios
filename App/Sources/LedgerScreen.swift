@@ -499,7 +499,7 @@ struct LedgerHomeView: View {
                     .frame(width: 38, height: 34).background(t.accent.opacity(0.12), in: Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("ورود به ماشین حساب")
+            .accessibilityLabel("ماشین حساب")
             .accessibilityIdentifier("pick.calc")
             Button { askBulkDelete() } label: {
                 Image(systemName: "trash").font(.system(size: 15, weight: .bold)).foregroundStyle(t.danger)
