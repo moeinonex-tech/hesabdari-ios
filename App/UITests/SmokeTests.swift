@@ -789,7 +789,11 @@ final class SmokeTests: XCTestCase {
             _ = toCalc.waitForExistence(timeout: 3)
         }
         XCTAssertTrue(toCalc.exists, "«ورود به ماشین حساب»")
-        XCTAssertTrue(app.buttons["حذف ۳ ردیف انتخابی"].exists, "«حذف»")
+        let delItem = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "ردیف انتخابی")).firstMatch
+        XCTAssertTrue(delItem.exists, "«حذف … ردیف انتخابی»")
+        print("PICK-MENU summary=" + summary.label + " delete=" + delItem.label)
+        if !delItem.label.contains("۳") { dumpTree("picked-row menu") }
+        XCTAssertTrue(delItem.label.contains("حذف ۳ ردیف"), delItem.label)
         XCTAssertTrue(app.buttons["لغو انتخاب"].exists, "«لغو انتخاب»")
         XCTAssertFalse(app.buttons["ویرایش"].exists, "no «ویرایش» on a picked row")
         toCalc.tap()

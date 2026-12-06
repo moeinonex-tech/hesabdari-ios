@@ -242,7 +242,12 @@ enum KeyboardAccessory {
         guard pads.contains(f.keyboardType), !(f.inputAccessoryView is CloseBar) else { return }
         let bar = CloseBar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
         bar.semanticContentAttribute = .forceRightToLeft
-        let close = UIBarButtonItem(title: "بستن", primaryAction: UIAction { [weak f] _ in f?.resignFirstResponder() })
+        let close = UIBarButtonItem(title: "بستن", primaryAction: UIAction { [weak f] _ in
+            // whichever view holds the keyboard (SwiftUI may keep focus on its own responder)
+            f?.endEditing(true)
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            f?.window?.endEditing(true)
+        })
         close.style = .done
         close.accessibilityIdentifier = "keyboard.close"
         bar.items = [UIBarButtonItem(systemItem: .flexibleSpace), close]
