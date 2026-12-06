@@ -87,7 +87,33 @@ jobs:
           sed -n '/UITREE-BEGIN/,/UITREE-END/p' "$RUNNER_TEMP/ui.log" | grep -vE "'(۱۴۰۵|شنبه|۱۶|آبان|ظهر بخیر، معین|نمای کلی و امروز|خانه|نیازمند توجه)'" | grep -E "label|identifier|Window|Sheet|Cell" | tail -70 | while read -r l; do echo "::warning title=tree::${l:0:300}"; done
           mkdir -p "$RUNNER_TEMP/crash"
           cp ~/Library/Logs/DiagnosticReports/Hesabdari* "$RUNNER_TEMP/crash/" 2>/dev/null || true
-          for f in "$RUNNER_TEMP"/crash/*; do [ -f "$f" ] && head -c 6000 "$f" | grep -E "exception|termination|Thread 0|frame|Hesabdari|Swift|reason" | head -40 | while read -r l; do echo "::error title=crashlog::${l:0:900}"; done; done
+          # any report that names the app (crash, hang or memory kill), wherever it was written
+          for d in ~/Library/Logs/DiagnosticReports ~/Library/Logs/DiagnosticReports/Retired /Library/Logs/DiagnosticReports; do
+            [ -d "$d" ] && grep -l -s "uk.moein.hesabdari" "$d"/* 2>/dev/null | while read -r f; do cp "$f" "$RUNNER_TEMP/crash/" 2>/dev/null; done
+          done
+          ls -la "$RUNNER_TEMP/crash" | while read -r l; do echo "::warning title=crashfiles::$l"; done
+          for f in "$RUNNER_TEMP"/crash/*; do
+            [ -f "$f" ] || continue
+            echo "===== $f"; head -c 200000 "$f" > "$f.head"
+            python3 - "$f.head" <<'PY' || head -c 4000 "$f.head"
+          import json, sys
+          raw = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          parts = raw.split("\n", 1)
+          try:
+              body = json.loads(parts[1])
+          except Exception:
+              print(raw[:4000]); sys.exit(0)
+          print("exception:", body.get("exception")); print("termination:", body.get("termination"))
+          print("asi:", body.get("asi")); print("crashed thread:", body.get("faultingThread"))
+          imgs = body.get("usedImages", [])
+          th = body.get("threads", [])
+          ft = body.get("faultingThread", 0) or 0
+          if th:
+              for fr in th[ft].get("frames", [])[:40]:
+                  img = imgs[fr.get("imageIndex", 0)].get("name", "?") if imgs else "?"
+                  print("  ", img, fr.get("symbol", "?"), fr.get("sourceFile", ""), fr.get("sourceLine", ""))
+          PY
+          done 2>&1 | tee "$RUNNER_TEMP/crash/summary.txt" | head -80 | while read -r l; do echo "::error title=crashlog::${l:0:900}"; done
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
