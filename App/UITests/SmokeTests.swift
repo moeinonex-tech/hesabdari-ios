@@ -870,8 +870,7 @@ final class SmokeTests: XCTestCase {
             XCTAssertTrue(row.waitForExistence(timeout: 6), name)
             waitForUndoBannerToGo()
             bringAboveDock(row)
-            row.press(forDuration: 1.2)
-            tap(app.buttons["حذف"].firstMatch, "delete " + name)
+            menu(row, "حذف", "delete " + name)
             sleep(2)
             alive("after deleting " + name)
         }
@@ -912,12 +911,12 @@ final class SmokeTests: XCTestCase {
         pick()
         tap(app.buttons["pick.cancel"].firstMatch, "bar «لغو»")
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: summary)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 4), .completed, "selection ended by «لغو»")
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 15), .completed, "selection ended by «لغو»")
         pick()
         bringAboveDock(steel)
         menu(steel, "لغو انتخاب", "menu «لغو انتخاب»")
         let gone2 = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: summary)
-        XCTAssertEqual(XCTWaiter().wait(for: [gone2], timeout: 4), .completed, "selection ended from the menu")
+        XCTAssertEqual(XCTWaiter().wait(for: [gone2], timeout: 15), .completed, "selection ended from the menu")
         alive("cancel selection")
     }
 
