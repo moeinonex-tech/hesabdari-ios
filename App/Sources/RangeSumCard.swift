@@ -2,52 +2,29 @@ import SwiftUI
 import UIKit
 import HesabCore
 
-/// Ledger card «جمع ردیف‌ها» — the ledger's calculator. Two ways to choose rows: a run of row numbers (the # on every
-/// row), or rows picked one by one in the transactions card («انتخاب»). Ordinary expenses are the main figure;
-/// rewards are added in (they are expenses too, marked); commission payments and تنخواه are shown apart and are not in
-/// the sum. A commission at a percent you type is an optional preview on the expenses only — nothing is saved.
+/// Ledger card «جمع ردیف‌ها» — the simple calculator: from row … to row (the # on every row), and the sum.
+/// The sum is the ordinary expenses only: rewards, commission payments and تنخواه are never in it.
 struct RangeSumCard: View {
     @ObservedObject var model: AppModel
     let accountId: String
-    /// rows picked in the transactions card (ids); empty = only the row-number range
-    var picked: [String] = []
-    /// opened from «ورود به ماشین حساب»: start on the picked rows
-    var startPicked = false
-    /// the ledger's own commission percent, offered as a one-tap choice
-    var accountPercent: Double = 0
     @Environment(\.theme) private var t
     @State private var from = 1
     @State private var to = 1
     @State private var loaded = false
     @State private var copied = false
-    @State private var usePicked = false
-    @State private var percentText = ""
-
-    enum Source: Hashable { case range, picked }
-
-    private var percent: Double {
-        let latin = SearchEngine.latinDigits(percentText).replacingOccurrences(of: "٫", with: ".")
-            .replacingOccurrences(of: "/", with: ".").replacingOccurrences(of: ",", with: ".")
-        return max(0, min(100, Double(latin.filter { $0.isNumber || $0 == "." }) ?? 0))
-    }
 
     var body: some View {
         let count = LedgerOps.rowCount(model.state, accountId: accountId)
-        let onPicked = usePicked && !picked.isEmpty
-        let s = onPicked
-            ? LedgerOps.pickedSum(model.state, accountId: accountId, rowIds: Set(picked))
-            : LedgerOps.rangeSum(model.state, accountId: accountId, from: from, to: to)
-        let total = s.expenses + s.rewards
-        let commission = LedgerOps.calculatorCommission(base: s.expenses, percent: percent)
+        let s = LedgerOps.rangeSum(model.state, accountId: accountId, from: from, to: to)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     SectionTitle(text: "جمع ردیف‌ها")
-                    Text(onPicked ? "ردیف‌های انتخاب‌شده در کارت تراکنش‌ها" : "شماره‌ها همان # کنار هر ردیف · کمیسیون اختیاری")
+                    Text("فقط هزینه‌ها · پاداش و کمیسیون جزو جمع نیستند")
                         .font(AppFont.caption).foregroundStyle(t.soft)
                 }
                 Spacer()
-                Button { copy(s, total, commission, onPicked) } label: {
+                Button { copy(s) } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(t.accent).frame(width: 32, height: 28).contentShape(Rectangle())
                 }
@@ -59,54 +36,21 @@ struct RangeSumCard: View {
             if count == 0 {
                 Text("هنوز ردیفی در این دفتر نیست").font(AppFont.regular(13)).foregroundStyle(t.soft)
             } else {
-                if !picked.isEmpty {
-                    Segmented(selection: Binding(get: { usePicked ? Source.picked : Source.range },
-                                                 set: { usePicked = $0 == .picked }).animation(.snappy),
-                              [(Source.range, "بازه‌ی ردیف"), (Source.picked, "انتخابی (" + Money.persianDigits(picked.count) + ")")])
-                        .accessibilityIdentifier("calc.source")
+                HStack(spacing: 10) {
+                    bound("از ردیف", value: $from, count: count, id: "range.from")
+                    Image(systemName: "arrow.left").font(.system(size: 13, weight: .bold)).foregroundStyle(t.soft)
+                    bound("تا ردیف", value: $to, count: count, id: "range.to")
                 }
-                if !onPicked {
-                    HStack(spacing: 10) {
-                        bound("از ردیف", value: $from, count: count, id: "range.from")
-                        Image(systemName: "arrow.left").font(.system(size: 13, weight: .bold)).foregroundStyle(t.soft)
-                        bound("تا ردیف", value: $to, count: count, id: "range.to")
-                    }
-
-                    HScroll {
-                        HStack(spacing: 8) {
-                            preset("همه", 1, count)
-                            if let f = LedgerOps.openCommissionRows(model.state, accountId: accountId).first, f.num > 1 {
-                                preset("از بعد از آخرین تسویه", f.num, count)
-                            }
-                            if count >= 10 { preset("۱۰ ردیف آخر", count - 9, count) }
-                        }
-                    }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(Money.persianDigits(Money.format(s.expenses)))
+                        .font(AppFont.heavy(28)).foregroundStyle(t.accent2)
+                        .contentTransition(.numericText(value: Double(s.expenses)))
+                        .accessibilityIdentifier("range.total")
+                    Text("تومان").font(AppFont.regular(13)).foregroundStyle(t.soft)
+                    Spacer(minLength: 4)
+                    Text(Money.persianDigits(s.expenseCount) + " ردیف هزینه")
+                        .font(AppFont.caption).foregroundStyle(t.soft)
                 }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(onPicked ? pickedTitle(s) : rangeTitle(s))
-                        .font(AppFont.regular(13)).foregroundStyle(t.soft)
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(Money.persianDigits(Money.format(total)))
-                            .font(AppFont.heavy(28)).foregroundStyle(t.accent2)
-                            .contentTransition(.numericText(value: Double(total)))
-                            .accessibilityIdentifier("range.total")
-                        Text("تومان").font(AppFont.regular(13)).foregroundStyle(t.soft)
-                    }
-                    Text(descLine(s))
-                        .font(AppFont.caption).foregroundStyle(t.soft).lineLimit(1)
-                }
-
-                VStack(spacing: 6) {
-                    line("هزینه‌ها", s.expenses, s.expenseCount, t.ink, note: nil)
-                    if s.rewardCount > 0 { line("پاداش", s.rewards, s.rewardCount, t.reward, note: "داخل جمع") }
-                    if s.commissionCount > 0 { line("پرداخت کمیسیون", s.commissionPaid, s.commissionCount, .purple, note: "جدا، داخل جمع نیست") }
-                    if s.tankhahCount > 0 { line("تنخواه دریافتی", s.tankhah, s.tankhahCount, t.success, note: "جدا، داخل جمع نیست") }
-                }
-                .padding(10)
-                .background(t.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                commissionBox(base: s.expenses, total: total, commission: commission)
             }
         }
         .glassCard()
@@ -114,11 +58,6 @@ struct RangeSumCard: View {
             guard !loaded else { return }
             loaded = true
             from = 1; to = max(1, count)
-            usePicked = startPicked && !picked.isEmpty
-        }
-        .onChange(of: picked) { old, new in
-            if new.isEmpty { usePicked = false }
-            else if old.isEmpty { usePicked = true }          // a fresh selection: show it
         }
         .onChange(of: count) { old, new in
             // a new row: a range that ended at the last row keeps ending there
@@ -160,120 +99,156 @@ struct RangeSumCard: View {
         .accessibilityIdentifier(id)
     }
 
-    private func preset(_ title: String, _ a: Int, _ b: Int) -> some View {
-        let on = from == a && to == b
-        return Button {
-            Haptics.tap()
-            withAnimation(.snappy) { from = a; to = b }
-        } label: {
-            Text(title).font(AppFont.medium(12))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .foregroundStyle(on ? Color.white : t.ink)
-                .background(on ? AnyShapeStyle(t.accent) : AnyShapeStyle(t.accent.opacity(0.08)), in: Capsule())
-        }
-        .buttonStyle(.plain)
+    private func copy(_ s: RowRangeSum) {
+        let a: String = Money.persianDigits(s.from), b: String = Money.persianDigits(s.to)
+        UIPasteboard.general.string = "جمع هزینه‌های ردیف " + a + " تا " + b + ": " + Money.persianDigits(Money.format(s.expenses)) + " تومان"
+        Haptics.success()
+        withAnimation { copied = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { copied = false } }
+    }
+}
+
+/// «ورود به ماشین حساب» on picked rows: the details. The sum is the expenses only; rewards, commission payments and
+/// تنخواه are listed apart and never added. An optional commission at a typed percent, on the expenses — a preview,
+/// nothing is saved.
+struct PickedCalculatorView: View {
+    @ObservedObject var model: AppModel
+    let accountId: String
+    let picked: [String]
+    var accountPercent: Double = 0
+    @Environment(\.theme) private var t
+    @State private var percentText = ""
+
+    private var percent: Double {
+        let latin = SearchEngine.latinDigits(percentText).replacingOccurrences(of: "٫", with: ".")
+            .replacingOccurrences(of: "/", with: ".").replacingOccurrences(of: ",", with: ".")
+        return max(0, min(100, Double(latin.filter { $0.isNumber || $0 == "." }) ?? 0))
     }
 
-    private func line(_ title: String, _ v: Int, _ n: Int, _ c: Color, note: String?) -> some View {
+    var body: some View {
+        let s = LedgerOps.pickedSum(model.state, accountId: accountId, rowIds: Set(picked))
+        let commission = LedgerOps.calculatorCommission(base: s.expenses, percent: percent)
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("جمع هزینه‌های " + Money.persianDigits(s.rowCount) + " ردیف انتخابی")
+                    .font(AppFont.regular(13)).foregroundStyle(t.soft)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(Money.persianDigits(Money.format(s.expenses)))
+                        .font(AppFont.heavy(30)).foregroundStyle(t.accent2)
+                        .contentTransition(.numericText(value: Double(s.expenses)))
+                        .accessibilityIdentifier("calc.total")
+                    Text("تومان").font(AppFont.regular(13)).foregroundStyle(t.soft)
+                }
+            }
+
+            if s.rewardCount + s.commissionCount + s.tankhahCount > 0 {
+                VStack(spacing: 6) {
+                    if s.rewardCount > 0 { line("پاداش", s.rewards, s.rewardCount, t.reward) }
+                    if s.commissionCount > 0 { line("پرداخت کمیسیون", s.commissionPaid, s.commissionCount, .purple) }
+                    if s.tankhahCount > 0 { line("تنخواه", s.tankhah, s.tankhahCount, t.success) }
+                    Text("این‌ها جزو جمع نیستند").font(AppFont.caption).foregroundStyle(t.soft)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(10)
+                .background(t.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("درصد کمیسیون").font(AppFont.medium(14)).foregroundStyle(t.ink)
+                    Spacer(minLength: 6)
+                    if accountPercent > 0 && percent != accountPercent {
+                        Button {
+                            Haptics.tap()
+                            withAnimation(.snappy) { percentText = Self.percentLabel(accountPercent) }
+                        } label: {
+                            Text("٪" + Self.percentLabel(accountPercent) + " دفتر").font(AppFont.medium(12))
+                                .padding(.horizontal, 9).padding(.vertical, 5)
+                                .foregroundStyle(.purple).background(Color.purple.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    HStack(spacing: 2) {
+                        TextField("۰", text: $percentText)
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.center)
+                            .font(AppFont.bold(16))
+                            .frame(width: 52)
+                            .accessibilityIdentifier("calc.percent")
+                        Text("٪").font(AppFont.bold(14)).foregroundStyle(t.soft)
+                    }
+                    .padding(.horizontal, 6).padding(.vertical, 5)
+                    .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                if percent > 0 {
+                    HStack {
+                        Text("کمیسیون").font(AppFont.regular(13)).foregroundStyle(t.soft)
+                        Spacer()
+                        Text(Money.persianDigits(Money.format(commission))).font(AppFont.bold(15)).foregroundStyle(.purple)
+                            .contentTransition(.numericText(value: Double(commission)))
+                            .accessibilityIdentifier("calc.commission")
+                    }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("جمع با کمیسیون").font(AppFont.medium(14)).foregroundStyle(t.ink)
+                        Spacer()
+                        Text(Money.persianDigits(Money.format(s.expenses + commission))).font(AppFont.heavy(20)).foregroundStyle(t.accent2)
+                            .contentTransition(.numericText(value: Double(s.expenses + commission)))
+                            .accessibilityIdentifier("calc.totalWithCommission")
+                        Text("تومان").font(AppFont.caption).foregroundStyle(t.soft)
+                    }
+                }
+            }
+            .padding(12)
+            .background(Color.purple.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .glassCard()
+    }
+
+    private func line(_ title: String, _ v: Int, _ n: Int, _ c: Color) -> some View {
         HStack(spacing: 6) {
             Circle().fill(c).frame(width: 7, height: 7)
             Text(title).font(AppFont.medium(13)).foregroundStyle(t.ink)
             Text(Money.persianDigits(n) + " ردیف").font(AppFont.caption).foregroundStyle(t.soft)
-            if let note { Text("· " + note).font(AppFont.caption).foregroundStyle(t.soft) }
             Spacer(minLength: 6)
-            Text(Money.persianDigits(Money.format(v))).font(AppFont.bold(13)).foregroundStyle(t.ink)
+            Text(Money.persianDigits(Money.format(v))).font(AppFont.bold(13)).foregroundStyle(t.soft)
         }
-    }
-
-    /// optional commission at a typed percent, on the expenses only (rewards, commission payments, تنخواه: not)
-    private func commissionBox(base: Int, total: Int, commission: Int) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: "percent").font(.system(size: 12, weight: .bold)).foregroundStyle(.purple)
-                Text("درصد کمیسیون").font(AppFont.medium(13)).foregroundStyle(t.ink)
-                Spacer(minLength: 6)
-                if accountPercent > 0 && percent != accountPercent {
-                    Button {
-                        Haptics.tap()
-                        withAnimation(.snappy) { percentText = Self.percentLabel(accountPercent) }
-                    } label: {
-                        Text("٪" + Self.percentLabel(accountPercent) + " دفتر").font(AppFont.medium(12))
-                            .padding(.horizontal, 9).padding(.vertical, 5)
-                            .foregroundStyle(.purple).background(Color.purple.opacity(0.10), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                HStack(spacing: 2) {
-                    TextField("۰", text: $percentText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.center)
-                        .font(AppFont.bold(16))
-                        .frame(width: 52)
-                        .accessibilityIdentifier("calc.percent" + (startPicked ? ".sheet" : ""))
-                    Text("٪").font(AppFont.bold(14)).foregroundStyle(t.soft)
-                }
-                .padding(.horizontal, 6).padding(.vertical, 5)
-                .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-            if percent > 0 {
-                HStack(spacing: 6) {
-                    Text("کمیسیون ٪" + Self.percentLabel(percent) + " از " + Money.persianDigits(Money.format(base)))
-                        .font(AppFont.caption).foregroundStyle(t.soft).lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 6)
-                    Text(Money.persianDigits(Money.format(commission))).font(AppFont.bold(14)).foregroundStyle(.purple)
-                        .contentTransition(.numericText(value: Double(commission)))
-                        .accessibilityIdentifier("calc.commission" + (startPicked ? ".sheet" : ""))
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("جمع با کمیسیون").font(AppFont.medium(13)).foregroundStyle(t.ink)
-                    Spacer(minLength: 6)
-                    Text(Money.persianDigits(Money.format(total + commission))).font(AppFont.heavy(20)).foregroundStyle(t.accent2)
-                        .contentTransition(.numericText(value: Double(total + commission)))
-                        .accessibilityIdentifier("calc.totalWithCommission" + (startPicked ? ".sheet" : ""))
-                    Text("تومان").font(AppFont.caption).foregroundStyle(t.soft)
-                }
-                Text("کمیسیون فقط روی هزینه‌ها؛ پاداش، پرداخت کمیسیون و تنخواه حساب نمی‌شوند. چیزی ذخیره نمی‌شود.")
-                    .font(AppFont.caption).foregroundStyle(t.soft)
-            }
-        }
-        .padding(10)
-        .background(Color.purple.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     static func percentLabel(_ p: Double) -> String {
         let s = p == p.rounded() ? String(Int(p)) : String(format: "%g", p)
         return Money.persianDigits(s.replacingOccurrences(of: ".", with: "٫"))
     }
+}
 
-    private func pickedTitle(_ s: RowRangeSum) -> String {
-        "جمع " + Money.persianDigits(s.rowCount) + " ردیف انتخابی"
+/// A «بستن» chip right above the keyboard, on every screen and sheet: number pads have no key to close them.
+struct KeyboardDismissChip: ViewModifier {
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottomLeading) {
+                if shown {
+                    Button {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    } label: {
+                        Label("بستن", systemImage: "keyboard.chevron.compact.down")
+                            .font(AppFont.bold(13))
+                            .padding(.horizontal, 12).padding(.vertical, 7)
+                    }
+                    .buttonStyle(.glass)
+                    .padding(.leading, 12).padding(.bottom, 6)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .accessibilityIdentifier("keyboard.close")
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                withAnimation(.snappy) { shown = true }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                withAnimation(.snappy) { shown = false }
+            }
     }
+}
 
-    private func rangeTitle(_ s: RowRangeSum) -> String {
-        let a: String = Money.persianDigits(s.from), b: String = Money.persianDigits(s.to)
-        return "جمع هزینه‌های ردیف " + a + " تا " + b
-    }
-
-    private func descLine(_ s: RowRangeSum) -> String {
-        let n: String = Money.persianDigits(s.rowCount)
-        let ends: String = "«" + s.firstDesc + "» تا «" + s.lastDesc + "»"
-        return ends + " · " + n + " ردیف"
-    }
-
-    private func copy(_ s: RowRangeSum, _ total: Int, _ commission: Int, _ onPicked: Bool) {
-        let a: String = Money.persianDigits(s.from), b: String = Money.persianDigits(s.to)
-        let sum: String = Money.persianDigits(Money.format(total))
-        var lines: [String] = [onPicked ? pickedTitle(s) + ": " + sum + " تومان" : "جمع ردیف " + a + " تا " + b + ": " + sum + " تومان"]
-        if s.rewardCount > 0 { lines.append("شامل پاداش: " + Money.persianDigits(Money.format(s.rewards))) }
-        if s.commissionCount > 0 { lines.append("پرداخت کمیسیون (جدا): " + Money.persianDigits(Money.format(s.commissionPaid))) }
-        if s.tankhahCount > 0 { lines.append("تنخواه دریافتی (جدا): " + Money.persianDigits(Money.format(s.tankhah))) }
-        if percent > 0 {
-            lines.append("کمیسیون ٪" + Self.percentLabel(percent) + ": " + Money.persianDigits(Money.format(commission)))
-            lines.append("جمع با کمیسیون: " + Money.persianDigits(Money.format(total + commission)) + " تومان")
-        }
-        UIPasteboard.general.string = lines.joined(separator: "\n")
-        Haptics.success()
-        withAnimation { copied = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation { copied = false } }
-    }
+extension View {
+    func keyboardDismissChip() -> some View { modifier(KeyboardDismissChip()) }
 }

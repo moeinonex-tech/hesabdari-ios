@@ -126,6 +126,8 @@ struct CardDeck: View {
                     .frame(width: 24, height: 24).background(Circle().fill(t.danger))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("برداشتن " + c.title)
+            .accessibilityIdentifier("deck.remove." + c.id)
             .offset(x: 8, y: -8)
         }
         .rotationEffect(.degrees(wobble))
@@ -210,6 +212,7 @@ struct DeckEditButton: View {
             withAnimation(.spring(duration: 0.4, bounce: 0.2)) { editing.toggle() }
         }
         .tint(editing ? .accentColor : nil)
+        .accessibilityIdentifier("deck.edit")
     }
 }
 

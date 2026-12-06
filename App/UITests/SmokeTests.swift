@@ -259,18 +259,30 @@ final class SmokeTests: XCTestCase {
         })
     }
 
-    /// ledger card «جمع ردیف‌ها»: rows 4–6 = 2,500,000 + reward 4,000,000 + 300,000 (تنخواه rows 1–2 never in the sum)
+    /// ledger card «جمع ردیف‌ها»: expenses only — rows 4–6 = 2,500,000 + 300,000 (the 4,000,000 reward on row 5 and the
+    /// تنخواه rows 1–2 are never in the sum)
     func testRangeSumCard() {
         tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
         sleep(2)
         let total = app.staticTexts["range.total"].firstMatch
         for _ in 0..<5 where !(total.exists && total.isHittable) { app.swipeUp() }
         XCTAssertTrue(total.waitForExistence(timeout: 5), "range card on the ledger page")
-        XCTAssertTrue((total.label).contains("۷.۷۰۰.۰۰۰"), "all rows: \(total.label)")
+        XCTAssertTrue((total.label).contains("۳.۷۰۰.۰۰۰"), "all rows, expenses only: \(total.label)")
         let plus = app.buttons["range.from.plus"].firstMatch
         for _ in 0..<3 { tap(plus, "from +1") }
         sleep(1)
-        XCTAssertTrue(app.staticTexts["range.total"].firstMatch.label.contains("۶.۸۰۰.۰۰۰"), "rows 4–6: \(app.staticTexts["range.total"].firstMatch.label)")
+        XCTAssertTrue(app.staticTexts["range.total"].firstMatch.label.contains("۲.۸۰۰.۰۰۰"), "rows 4–6: \(app.staticTexts["range.total"].firstMatch.label)")
+        // the number pad has no key to close it: the «بستن» chip above it does
+        let toField = app.textFields["range.to"].firstMatch
+        bringAboveDock(toField)
+        toField.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 4), "number pad open")
+        let close = app.buttons["keyboard.close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 4), "«بستن» above the keyboard")
+        shot("keyboard-close-chip")
+        close.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 4), .completed, "keyboard closed")
         alive("range card")
     }
 
@@ -742,7 +754,7 @@ final class SmokeTests: XCTestCase {
         func rowEl(_ text: String) -> XCUIElement {
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", text, "«")).firstMatch
         }
-        let steel = rowEl("میلگرد"), lunch = rowEl("نهار کارگران")
+        let steel = rowEl("میلگرد"), lunch = rowEl("نهار کارگران"), reward = rowEl("پاداش ویژه")
         XCTAssertTrue(steel.waitForExistence(timeout: 5))
         waitForUndoBannerToGo()
 
@@ -756,9 +768,12 @@ final class SmokeTests: XCTestCase {
         bringAboveDock(lunch)
         lunch.tap()
         expect(summary, "۲ ردیف", "two picked")
-        expect(summary, "۲.۸۰۰.۰۰۰", "sum of the picked rows")
+        bringAboveDock(reward)
+        reward.tap()
+        expect(summary, "۳ ردیف", "three picked")
+        expect(summary, "۲.۸۰۰.۰۰۰", "sum of the picked rows: expenses only, the reward is not in it")
         let ticks = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'pick.' AND label == 'انتخاب‌شده'"))
-        XCTAssertEqual(ticks.count, 2, "two check marks")
+        XCTAssertEqual(ticks.count, 3, "three check marks")
         shot("picked-rows")
 
         // 2) a picked row's menu: only the calculator and delete
@@ -766,17 +781,22 @@ final class SmokeTests: XCTestCase {
         steel.press(forDuration: 1.2)
         let toCalc = app.buttons["ورود به ماشین حساب"].firstMatch
         XCTAssertTrue(toCalc.waitForExistence(timeout: 4), "«ورود به ماشین حساب»")
-        XCTAssertTrue(app.buttons["حذف ۲ ردیف انتخابی"].exists, "«حذف»")
+        XCTAssertTrue(app.buttons["حذف ۳ ردیف انتخابی"].exists, "«حذف»")
+        XCTAssertTrue(app.buttons["لغو انتخاب"].exists, "«لغو انتخاب»")
         XCTAssertFalse(app.buttons["ویرایش"].exists, "no «ویرایش» on a picked row")
         toCalc.tap()
         XCTAssertTrue(app.navigationBars["ماشین حساب"].waitForExistence(timeout: 5), "calculator")
-        let picksTotal = app.staticTexts.matching(identifier: "range.total").matching(NSPredicate(format: "label CONTAINS %@", "۲.۸۰۰.۰۰۰")).firstMatch
+        let picksTotal = app.staticTexts["calc.total"].firstMatch
         XCTAssertTrue(picksTotal.waitForExistence(timeout: 4), "the calculator holds the picked rows")
-        let pct = app.textFields["calc.percent.sheet"].firstMatch
+        XCTAssertTrue(picksTotal.label.contains("۲.۸۰۰.۰۰۰"), "expenses only: \(picksTotal.label)")
+        XCTAssertTrue(labelled("این‌ها جزو جمع نیستند").exists, "the reward is listed apart")
+        let pct = app.textFields["calc.percent"].firstMatch
         XCTAssertTrue(pct.waitForExistence(timeout: 4))
         pct.tap(); pct.typeText("10")
-        expect(app.staticTexts["calc.commission.sheet"].firstMatch, "۲۸۰.۰۰۰", "commission 10% of 2,800,000")
-        expect(app.staticTexts["calc.totalWithCommission.sheet"].firstMatch, "۳.۰۸۰.۰۰۰", "with commission")
+        expect(app.staticTexts["calc.commission"].firstMatch, "۲۸۰.۰۰۰", "commission 10% of 2,800,000")
+        expect(app.staticTexts["calc.totalWithCommission"].firstMatch, "۳.۰۸۰.۰۰۰", "with commission")
+        let kb = app.buttons["keyboard.close"].firstMatch
+        if kb.waitForExistence(timeout: 3) { kb.tap() }
         shot("calculator-picked")
         tap(app.buttons["calc.close"].firstMatch, "close calculator")
         sleep(1)
@@ -789,7 +809,7 @@ final class SmokeTests: XCTestCase {
             del.tap()
             let alert = app.alerts.firstMatch
             XCTAssertTrue(alert.waitForExistence(timeout: 4), "warning first")
-            XCTAssertTrue(alert.label.contains("حذف ۲ ردیف"), alert.label)
+            XCTAssertTrue(alert.label.contains("حذف ۳ ردیف"), alert.label)
             alert.buttons["حذف"].tap()
         }
         askDelete()
@@ -799,20 +819,76 @@ final class SmokeTests: XCTestCase {
         app.buttons["delete.cancel"].firstMatch.tap()
         sleep(6)
         expect(box, "−۷۰۰.۰۰۰", "cancelled: nothing deleted")
-        XCTAssertTrue(steel.exists && lunch.exists, "rows kept")
-        expect(summary, "۲ ردیف", "still picked")
+        XCTAssertTrue(steel.exists && lunch.exists && reward.exists, "rows kept")
+        expect(summary, "۳ ردیف", "still picked")
 
-        // 4) delete for real: after 5 s exactly the two rows go (7,000,000 − 4,900,000 = 2,100,000)
+        // 4) delete for real: after 5 s exactly the three rows go (7,000,000 − 900,000 = 6,100,000)
         askDelete()
         XCTAssertTrue(count.waitForExistence(timeout: 3))
-        expect(box, "۲.۱۰۰.۰۰۰", "deleted after the countdown", timeout: 12)
+        expect(box, "۶.۱۰۰.۰۰۰", "deleted after the countdown", timeout: 12)
         XCTAssertFalse(box.label.contains("−"), box.label)
         XCTAssertFalse(rowEl("میلگرد").exists, "row «میلگرد» gone")
         XCTAssertFalse(rowEl("نهار کارگران").exists, "row «نهار کارگران» gone")
+        XCTAssertFalse(rowEl("پاداش ویژه").exists, "row «پاداش ویژه» gone")
         XCTAssertTrue(rowEl("سیمان تیپ دو").exists, "other rows stay")
         XCTAssertFalse(summary.exists, "selection cleared")
         shot("deleted-picked")
         alive("pick rows")
+    }
+
+    /// leaving a selection: the bar's «لغو» and the picked row's «لغو انتخاب»
+    func testCancelSelection() {
+        tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
+        let steel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", "میلگرد", "«")).firstMatch
+        XCTAssertTrue(steel.waitForExistence(timeout: 6))
+        waitForUndoBannerToGo()
+        let summary = app.descendants(matching: .any).matching(identifier: "pick.summary").firstMatch
+        func pick() {
+            bringAboveDock(steel)
+            steel.press(forDuration: 1.2)
+            tap(app.buttons["انتخاب"].firstMatch, "menu «انتخاب»")
+            XCTAssertTrue(summary.waitForExistence(timeout: 5), "selection bar")
+        }
+        pick()
+        tap(app.buttons["pick.cancel"].firstMatch, "bar «لغو»")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: summary)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 4), .completed, "selection ended by «لغو»")
+        pick()
+        bringAboveDock(steel)
+        steel.press(forDuration: 1.2)
+        tap(app.buttons["لغو انتخاب"].firstMatch, "menu «لغو انتخاب»")
+        let gone2 = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: summary)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone2], timeout: 4), .completed, "selection ended from the menu")
+        alive("cancel selection")
+    }
+
+    /// every ledger card can be taken off and put back from the edit page (here: the calculator card)
+    func testDeckRemoveAndAddCard() {
+        tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
+        let edit = app.buttons["deck.edit"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 6), "edit button")
+        edit.tap()
+        let remove = app.buttons["deck.remove.rangeSum"].firstMatch
+        for _ in 0..<4 where !(remove.exists && remove.isHittable) { app.swipeUp() }
+        XCTAssertTrue(remove.exists, "«−» on the calculator card")
+        for id in ["hero", "rangeSum", "transactions", "commission"] {
+            print("DECK " + id + " removable=\(app.buttons["deck.remove." + id].exists)")
+        }
+        remove.tap()
+        sleep(1)
+        XCTAssertFalse(app.buttons["deck.remove.rangeSum"].exists, "taken off")
+        for _ in 0..<4 { app.swipeDown() }
+        tap(app.buttons["افزودن کارت"].firstMatch, "«افزودن کارت»")
+        tap(app.buttons["جمع ردیف‌ها (ماشین حساب)"].firstMatch, "put the calculator back")
+        sleep(1)
+        for _ in 0..<4 where !app.buttons["deck.remove.rangeSum"].exists { app.swipeUp() }
+        XCTAssertTrue(app.buttons["deck.remove.rangeSum"].exists, "back on the page")
+        tap(edit, "done")
+        sleep(1)
+        let total = app.staticTexts["range.total"].firstMatch
+        for _ in 0..<5 where !total.exists { app.swipeUp() }
+        XCTAssertTrue(total.exists, "the calculator card is on the ledger page again")
+        alive("deck remove/add")
     }
 
     /// a ledger without tankhah: the main card looks as before (no tankhah remainder)

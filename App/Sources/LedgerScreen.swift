@@ -213,16 +213,20 @@ struct LedgerHomeView: View {
                 NavigationStack {
                     ScrollView {
                         if let a = account {
-                            RangeSumCard(model: model, accountId: a.id, picked: picked, startPicked: true, accountPercent: a.percent)
+                            PickedCalculatorView(model: model, accountId: a.id, picked: picked, accountPercent: a.percent)
                                 .padding(16)
                         }
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .background(AppBackground())
                     .navigationTitle("ماشین حساب")
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        // a plain toolbar button: iOS draws the one glass circle itself (a custom round button inside
+                        // it was drawn as a circle in a circle)
                         ToolbarItem(placement: .confirmationAction) {
-                            HeaderIconButton(icon: "checkmark", prominent: true) { showCalc = false }
+                            Button { showCalc = false } label: { Image(systemName: "checkmark") }
+                                .accessibilityLabel("بستن")
                                 .accessibilityIdentifier("calc.close")
                         }
                     }
@@ -237,7 +241,7 @@ struct LedgerHomeView: View {
             let alive = Set(model.rows(accountId: id).map(\.rowId))
             if picked.contains(where: { !alive.contains($0) }) { picked.removeAll { !alive.contains($0) } }
         }
-        .onDisappear { cancelDeleteCountdown() }
+        .onDisappear { cancelDeleteCountdown(); clearPicked() }
         .sheet(item: Binding(get: { budgetAccount.map { IdBox(id: $0) } }, set: { budgetAccount = $0?.id })) { b in
             NavigationStack {
                 BudgetEditor(title: "بودجه‌ی دفتر", current: model.budget(accountId: b.id)) { _ = model.setAccountBudget(b.id, $0) }
@@ -369,7 +373,7 @@ struct LedgerHomeView: View {
             })
         }
         cards.append(DeckCard("rangeSum", "جمع ردیف‌ها (ماشین حساب)", "plus.forwardslash.minus") {
-            RangeSumCard(model: model, accountId: a.id, picked: picked, accountPercent: a.percent)
+            RangeSumCard(model: model, accountId: a.id)
         })
         if model.hasTankhah(a.id) {
             cards.append(DeckCard("tankhah", "تنخواه به تفکیک طرف حساب", "person.2") {
@@ -440,6 +444,7 @@ struct LedgerHomeView: View {
             if on {
                 // picked rows: the calculator on all of them, or delete all of them (warning, then 5 s to cancel)
                 Button { showCalc = true } label: { Label("ورود به ماشین حساب", systemImage: "plus.forwardslash.minus") }
+                Button { clearPicked() } label: { Label("لغو انتخاب", systemImage: "xmark.circle") }
                 Button(role: .destructive) { askBulkDelete() } label: {
                     Label("حذف " + Money.persianDigits(picked.count) + " ردیف انتخابی", systemImage: "trash")
                 }
@@ -474,15 +479,15 @@ struct LedgerHomeView: View {
         let s = LedgerOps.pickedSum(model.state, accountId: a.id, rowIds: Set(picked))
         return HStack(spacing: 10) {
             Button { clearPicked() } label: {
-                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(t.soft)
-                    .frame(width: 30, height: 30).background(t.ink.opacity(0.06), in: Circle())
+                Label("لغو", systemImage: "xmark").font(AppFont.bold(13)).foregroundStyle(t.ink)
+                    .padding(.horizontal, 10).frame(height: 34).background(t.ink.opacity(0.07), in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("لغو انتخاب")
             .accessibilityIdentifier("pick.cancel")
             VStack(alignment: .leading, spacing: 1) {
                 Text(Money.persianDigits(picked.count) + " ردیف انتخاب شد").font(AppFont.bold(13)).foregroundStyle(t.ink)
-                Text("جمع " + Money.persianDigits(Money.format(s.expenses + s.rewards)) + " تومان")
+                Text("جمع هزینه‌ها " + Money.persianDigits(Money.format(s.expenses)) + " تومان")
                     .font(AppFont.caption).foregroundStyle(t.soft)
                     .contentTransition(.numericText())
             }

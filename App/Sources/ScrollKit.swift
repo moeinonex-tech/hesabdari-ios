@@ -40,6 +40,7 @@ struct PageScrollView<Content: View>: View {
         ScrollView {
             content.background(ScrollAnchor { sv in ScrollRegistry.register(tab, sv) })
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 }
 

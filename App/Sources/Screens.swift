@@ -12,6 +12,7 @@ struct Themed<Content: View>: View {
 
     var body: some View {
         ThemeHost(palette: Palette(rawValue: paletteRaw) ?? .web) { content }
+            .keyboardDismissChip()                       // number pads have no key to close them
             .environment(\.layoutDirection, .rightToLeft)
             .environment(\.locale, Locale(identifier: "fa_IR"))
             .environment(\.font, AppFont.body)
