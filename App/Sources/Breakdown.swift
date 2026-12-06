@@ -107,6 +107,9 @@ private struct Donut: View {
                 .foregroundStyle(s.color)
         }
         .chartLegend(.hidden)
+        // a new chart when the set of slices changes: Swift Charts stopped the app when several slices vanished in
+        // one update (deleting picked rows from two categories at once)
+        .id(slices.map(\.name).joined(separator: "\u{1F}"))
         .frame(width: side, height: side)
         .overlay {
             VStack(spacing: 0) {
