@@ -220,35 +220,32 @@ struct PickedCalculatorView: View {
     }
 }
 
-/// A «بستن» chip right above the keyboard, on every screen and sheet: number pads have no key to close them.
-struct KeyboardDismissChip: ViewModifier {
-    @State private var shown = false
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottomLeading) {
-                if shown {
-                    Button {
-                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                    } label: {
-                        Label("بستن", systemImage: "keyboard.chevron.compact.down")
-                            .font(AppFont.bold(13))
-                            .padding(.horizontal, 12).padding(.vertical, 7)
-                    }
-                    .buttonStyle(.glass)
-                    .padding(.leading, 12).padding(.bottom, 6)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .accessibilityIdentifier("keyboard.close")
-                }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-                withAnimation(.snappy) { shown = true }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                withAnimation(.snappy) { shown = false }
-            }
-    }
-}
+/// Number pads have no key to close them: every number / phone pad gets a «بستن» bar on top of the keyboard (the
+/// standard iOS accessory bar, so nothing on the page is covered). Text keyboards keep their own return key.
+@MainActor
+enum KeyboardAccessory {
+    private static var installed = false
+    private static let pads: Set<UIKeyboardType> = [.numberPad, .decimalPad, .phonePad, .asciiCapableNumberPad, .numbersAndPunctuation]
 
-extension View {
-    func keyboardDismissChip() -> some View { modifier(KeyboardDismissChip()) }
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        NotificationCenter.default.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { n in
+            guard let f = n.object as? UITextField else { return }
+            MainActor.assumeIsolated { attach(to: f) }
+        }
+    }
+
+    static func attach(to f: UITextField) {
+        guard pads.contains(f.keyboardType), f.inputAccessoryView == nil else { return }
+        let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        bar.semanticContentAttribute = .forceRightToLeft
+        let close = UIBarButtonItem(title: "بستن", primaryAction: UIAction { [weak f] _ in f?.resignFirstResponder() })
+        close.style = .done
+        close.accessibilityIdentifier = "keyboard.close"
+        bar.items = [UIBarButtonItem(systemItem: .flexibleSpace), close]
+        bar.sizeToFit()
+        f.inputAccessoryView = bar
+        f.reloadInputViews()
+    }
 }

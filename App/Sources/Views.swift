@@ -249,6 +249,7 @@ struct MoneyTextField: UIViewRepresentable {
         f.semanticContentAttribute = .forceRightToLeft
         f.placeholder = placeholder
         f.accessibilityIdentifier = "amount"
+        KeyboardAccessory.attach(to: f)
         f.adjustsFontSizeToFitWidth = true
         f.minimumFontSize = 14
         f.delegate = context.coordinator

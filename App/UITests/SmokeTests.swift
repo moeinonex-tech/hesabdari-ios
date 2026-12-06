@@ -73,7 +73,10 @@ final class SmokeTests: XCTestCase {
     /// bring an element into the free part of the screen (below the header, above the dock) by dragging the page from
     /// its edge (outside the cards, so an inner list does not scroll instead); a tap behind the dock would hit the dock
     private func bringAboveDock(_ e: XCUIElement) {
-        let dockTop = app.buttons["گزارش‌ها"].firstMatch.exists ? app.buttons["گزارش‌ها"].firstMatch.frame.minY - 12 : 760
+        var dockTop = app.buttons["گزارش‌ها"].firstMatch.exists ? app.buttons["گزارش‌ها"].firstMatch.frame.minY - 12 : 760
+        // the selection bar sits above the dock while rows are picked
+        let bar = app.descendants(matching: .any).matching(identifier: "pick.summary").firstMatch
+        if bar.exists { dockTop = min(dockTop, bar.frame.minY - 30) }
         for _ in 0..<10 {
             guard e.exists else { return }
             let f = e.frame
@@ -777,7 +780,13 @@ final class SmokeTests: XCTestCase {
         // 2) a picked row's menu: only the calculator and delete
         bringAboveDock(steel)
         let toCalc = app.buttons["ورود به ماشین حساب"].firstMatch
-        for _ in 0..<3 where !toCalc.exists { steel.press(forDuration: 1.3); _ = toCalc.waitForExistence(timeout: 3) }
+        for _ in 0..<3 where !toCalc.exists {
+            // a long press taken as a tap un-picks the row: pick it again first
+            if !summary.label.contains("۳ ردیف") { steel.tap(); sleep(1) }
+            bringAboveDock(steel)
+            steel.press(forDuration: 1.6)
+            _ = toCalc.waitForExistence(timeout: 3)
+        }
         XCTAssertTrue(toCalc.exists, "«ورود به ماشین حساب»")
         XCTAssertTrue(app.buttons["حذف ۳ ردیف انتخابی"].exists, "«حذف»")
         XCTAssertTrue(app.buttons["لغو انتخاب"].exists, "«لغو انتخاب»")
@@ -875,8 +884,10 @@ final class SmokeTests: XCTestCase {
                 sleep(1)
                 bringAboveDock(el)
             }
-            el.press(forDuration: 1.3)
+            el.press(forDuration: 1.6)
             if button.waitForExistence(timeout: 3) { break }
+            // a long press taken as a tap opened the row's form: close it and try again
+            if app.navigationBars["ویرایش"].exists { app.buttons["انصراف"].firstMatch.tap(); sleep(1) }
         }
         tap(button, step)
     }

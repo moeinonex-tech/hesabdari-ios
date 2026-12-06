@@ -8,6 +8,7 @@ struct HesabdariApp: App {
 
     init() {
         AppFont.configureUIKit()
+        KeyboardAccessory.install()  // «بستن» on every number pad
         TempExports.purgeAll()      // shared files left behind by an earlier run (never backups: see TempExports)
     }
 
