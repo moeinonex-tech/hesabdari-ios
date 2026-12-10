@@ -356,7 +356,7 @@ struct ReportsView: View {
                     ComparisonCard(title: "درآمد در برابر هزینه — " + scope, c: ReportCharts.comparisonLedger(model.state, accountId: id))
                 }
             ] + breakdownCards(s, sub, scope: scope, items: st, income: false)).id("reports.ledger")
-            exportButtons(pdf: { await model.ledgerPDF(accountId: id, range: range) },
+            exportButtons(pdf: { await model.ledgerPDF(accountId: id, range: range, withRewards: true) },
                           excel: { model.ledgerExcel(accountIds: [id], range: range) },
                           extra: nil)     // each ledger exports only itself
         }

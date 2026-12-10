@@ -322,7 +322,9 @@ extension AppModel {
     }
 
     /// `withBudget`: only the reports tab puts the budget in; the transactions card exports without it
-    func ledgerPDF(accountId: String, range: DateRange?, withBudget: Bool = true, fileName: String? = nil) async -> ExportFile? {
+    /// withRewards: the «پاداش (بدون کمیسیون)» line in the commission card — only the reports tab's PDF shows it
+    func ledgerPDF(accountId: String, range: DateRange?, withBudget: Bool = true, withRewards: Bool = false,
+                   fileName: String? = nil) async -> ExportFile? {
         guard let a = accounts.first(where: { $0.id == accountId }) else { return nil }
         let all = (state["expenses"]?.arrayValue ?? []).filter { $0["accountId"]?.idString == accountId }
         let list = sortedRecords(range.map { r in all.filter { r.contains(ImportAnalyzer.date($0["date"])) } } ?? all)
@@ -345,7 +347,7 @@ extension AppModel {
             var values: [(String, String, Bool)] = [("کمیسیون", money(a.accrued), false), ("پرداخت‌شده", money(settled), false),
                                                     ("باقی‌مانده", money(a.remaining), a.remaining < 0)]
             let rewards = list.filter { $0["reward"]?.isTruthy ?? false }.reduce(0) { $0 + ImportAnalyzer.toman($1) }
-            if rewards > 0 { values.append(("پاداش (بدون کمیسیون)", money(rewards), false)) }
+            if withRewards && rewards > 0 { values.append(("پاداش (بدون کمیسیون)", money(rewards), false)) }
             cards.append(.init(title: "کمیسیون (" + Money.persianDigits(pct) + "٪) — مبالغ به تومان", values: values))
         }
         let b = budget(accountId: accountId)
