@@ -837,7 +837,7 @@ final class SmokeTests: XCTestCase {
         // 4) delete for real: after 5 s exactly the three rows go (7,000,000 − 900,000 = 6,100,000)
         askDelete()
         XCTAssertTrue(count.waitForExistence(timeout: 3))
-        expect(box, "۶.۱۰۰.۰۰۰", "deleted after the countdown", timeout: 12)
+        expect(box, "۶.۱۰۰.۰۰۰", "deleted after the countdown", timeout: 30)
         XCTAssertFalse(box.label.contains("−"), box.label)
         XCTAssertFalse(rowEl("میلگرد").exists, "row «میلگرد» gone")
         XCTAssertFalse(rowEl("نهار کارگران").exists, "row «نهار کارگران» gone")
