@@ -344,7 +344,8 @@ extension AppModel {
             let settled = (accountRecord(accountId)?["commissionSettlements"]?.arrayValue ?? [])
                 .filter { s in range.map { $0.contains(ImportAnalyzer.date(s["date"])) } ?? true }
                 .reduce(0) { $0 + ImportAnalyzer.toman($1) }
-            var values: [(String, String, Bool)] = [("کمیسیون", money(a.accrued), false), ("پرداخت‌شده", money(settled), false),
+            // «کل کمیسیون» = paid + remaining (the open-rows commission alone was shown as «کمیسیون» and misread)
+            var values: [(String, String, Bool)] = [("کل کمیسیون تا امروز", money(settled + a.remaining), false), ("پرداخت‌شده", money(settled), false),
                                                     ("باقی‌مانده", money(a.remaining), a.remaining < 0)]
             let rewards = list.filter { $0["reward"]?.isTruthy ?? false }.reduce(0) { $0 + ImportAnalyzer.toman($1) }
             if withRewards && rewards > 0 { values.append(("پاداش (بدون کمیسیون)", money(rewards), false)) }

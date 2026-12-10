@@ -10,6 +10,10 @@ on:
         description: "Build and upload to TestFlight"
         type: boolean
         default: true
+      skip_tests:
+        description: "Upload without running the tests (the archive still compiles everything)"
+        type: boolean
+        default: false
       only:
         description: "Only these UI tests (comma-separated names, e.g. testA,testB); empty = all. Never uploads."
         type: string
@@ -22,6 +26,7 @@ concurrency:
 jobs:
   core-tests:
     name: HesabCore parity tests
+    if: ${{ !inputs.skip_tests }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -54,7 +59,7 @@ jobs:
   ui-smoke:
     name: UI smoke test (simulator)
     needs: core-tests
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && !inputs.skip_tests
     runs-on: macos-26
     timeout-minutes: 60
     env:
@@ -141,9 +146,11 @@ jobs:
     # Runs only when the owner enables it (repository variable TESTFLIGHT_ENABLED=true),
     # and never for pull requests. Saves macOS minutes.
     if: >-
+      always() &&
       github.event_name != 'pull_request' &&
       vars.TESTFLIGHT_ENABLED == 'true' &&
-      (github.event_name == 'push' || (inputs.testflight && inputs.only == ''))
+      (github.event_name == 'push' || (inputs.testflight && inputs.only == '')) &&
+      (inputs.skip_tests || (needs.core-tests.result == 'success' && needs.ui-smoke.result == 'success'))
     runs-on: macos-26
     timeout-minutes: 45
     env:
