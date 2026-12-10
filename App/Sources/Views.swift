@@ -656,6 +656,8 @@ struct SettleView: View {
     @State private var open: [OpenRow] = []
     @State private var payMethod: PayMethod?
     @State private var cardId: String?
+    @State private var percentText = ""
+    @State private var askPercent = false
 
     private var balance: Int { model.accounts.first { $0.id == accountId }?.balance ?? 0 }
     private var chosen: OpenRow? { open.indices.contains(cut) ? open[cut] : nil }
@@ -669,6 +671,7 @@ struct SettleView: View {
         Form {
             if let a = account {
                 Section {
+                    percentRow
                     LabeledContent("کمیسیون همه‌ی ردیف‌های باز", value: Fmt.toman(a.accrued))
                     if a.balance != 0 {
                         LabeledContent(a.balance > 0 ? "بدهی قبلی" : "بستانکاری قبلی", value: Fmt.toman(abs(a.balance)))
@@ -739,12 +742,61 @@ struct SettleView: View {
                 .accessibilityIdentifier("settle.save")
             }
         }
+        .alert("درصد کمیسیون این دفتر عوض شود؟", isPresented: $askPercent) {
+            Button("تغییر درصد") { applyPercent() }
+            Button("انصراف", role: .cancel) { percentText = Money.persianDigits(model.commissionPercent(accountId)) }
+        } message: {
+            Text("از ٪" + Money.persianDigits(model.commissionPercent(accountId)) + " به ٪" + Money.persianDigits(newPercent ?? 0)
+                 + ". فقط ردیف‌های باز (تسویه‌نشده) با درصد جدید حساب می‌شوند؛ تسویه‌های قبلی همان می‌مانند. همان تنظیم صفحه‌ی ویرایش دفتر است و «برگرداندن» دارد.")
+        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
             open = LedgerOps.openCommissionRows(model.state, accountId: accountId)
             cut = max(0, open.count - 1)
             cardId = model.defaultCard(accountId: accountId)
+            percentText = Money.persianDigits(model.commissionPercent(accountId))
+            setAuto()
+        }
+    }
+
+    // MARK: the ledger's commission percent, changeable here (the same setting as the ledger's edit page)
+
+    private var newPercent: Int? { Int(SearchEngine.latinDigits(percentText).filter(\.isNumber)) }
+
+    private var percentRow: some View {
+        HStack(spacing: 8) {
+            Text("درصد کمیسیون دفتر")
+            Spacer()
+            HStack(spacing: 2) {
+                TextField("۰", text: $percentText)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.center)
+                    .font(AppFont.bold(16))
+                    .frame(width: 44)
+                    .accessibilityIdentifier("settle.percent")
+                Text("٪").foregroundStyle(t.soft)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(t.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            if let p = newPercent, p != model.commissionPercent(accountId), p <= 100 {
+                Button("اعمال") { askPercent = true }
+                    .font(AppFont.bold(14))
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .accessibilityIdentifier("settle.percent.apply")
+            }
+        }
+    }
+
+    private func applyPercent() {
+        guard let p = newPercent, p <= 100 else { return }
+        if model.setCommissionPercent(accountId, p) {
+            Haptics.success()
+            // the open rows and the amount follow the new percent
+            let keep = chosen?.key
+            open = LedgerOps.openCommissionRows(model.state, accountId: accountId)
+            cut = keep.flatMap { k in open.firstIndex { $0.key == k } } ?? max(0, open.count - 1)
             setAuto()
         }
     }
@@ -798,13 +850,9 @@ struct SettleView: View {
                         }), in: 0...Double(open.count - 1), step: 1)
                         .tint(t.accent)
                         .accessibilityIdentifier("settle.gauge")
-                        HStack {
-                            Text("ردیف " + Money.persianDigits(first.num))
-                            Spacer()
-                            Text("ردیف " + Money.persianDigits(open.last?.num ?? 0))
-                        }
-                        .font(AppFont.caption).foregroundStyle(t.soft)
+                        rowStrip
                     }
+                    chosenLine(c)
                     if balance != 0 {
                         Text((balance > 0 ? "قابل پرداخت شامل بدهی قبلی " : "قابل پرداخت با کسر بستانکاری قبلی ") + Fmt.toman(abs(balance)) + " است.")
                             .font(AppFont.caption).foregroundStyle(t.soft)
@@ -812,41 +860,50 @@ struct SettleView: View {
                 }
                 .padding(.vertical, 4)
             }
-            ForEach(Array(open.enumerated()), id: \.element.key) { i, r in
-                Button {
-                    Haptics.tap()
-                    withAnimation(.snappy) { cut = i; setAuto() }
-                } label: {
-                    HStack(spacing: 10) {
-                        Text(Money.persianDigits(r.num))
-                            .font(AppFont.bold(12)).foregroundStyle(i <= cut ? t.onAccent : t.soft)
-                            .frame(minWidth: 30, minHeight: 24)
-                            .background(i <= cut ? AnyShapeStyle(t.accent) : AnyShapeStyle(t.soft.opacity(0.15)),
-                                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(r.desc.isEmpty ? "—" : r.desc).font(AppFont.medium(14)).foregroundStyle(t.ink).lineLimit(1)
-                            Text(Money.persianDigits("\(r.date.jy)/\(r.date.jm)/\(r.date.jd)") + " · " + Money.persianDigits(Money.format(r.toman)))
-                                .font(AppFont.caption).foregroundStyle(t.soft).lineLimit(1)
-                        }
-                        Spacer(minLength: 6)
-                        VStack(alignment: .trailing, spacing: 1) {
-                            Text(Money.persianDigits(Money.format(r.cumulativeCommission + balance)))
-                                .font(AppFont.bold(13)).foregroundStyle(i == cut ? t.accent : t.ink)
-                            Text("تا اینجا").font(AppFont.caption).foregroundStyle(t.soft)
-                        }
-                        Image(systemName: i == cut ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(i == cut ? t.accent : t.soft.opacity(0.5))
-                    }
-                    .opacity(i <= cut ? 1 : 0.5)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("settle.row." + String(r.num))
-            }
         } header: {
             Text("تا کدام ردیف تسویه می‌کنید؟")
         } footer: {
-            Text("گیج را بکشید یا روی یک ردیف بزنید. عدد سمت چپ هر ردیف، مبلغ قابل پرداخت اگر تا همان ردیف تسویه کنید. کمیسیون زنده‌ی دفتر همیشه همه‌ی ردیف‌های باز را حساب می‌کند.")
+            Text("گیج را بکشید یا روی شماره‌ی ردیف بزنید. کمیسیون زنده‌ی دفتر همیشه همه‌ی ردیف‌های باز را حساب می‌کند.")
+        }
+    }
+
+    /// the open rows as one line of numbers (scrolls sideways): tap one to settle up to it
+    private var rowStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Array(open.enumerated()), id: \.element.key) { i, r in
+                        Button {
+                            Haptics.tap()
+                            withAnimation(.snappy) { cut = i; setAuto() }
+                        } label: {
+                            Text(Money.persianDigits(r.num))
+                                .font(AppFont.bold(12))
+                                .foregroundStyle(i <= cut ? t.onAccent : t.soft)
+                                .frame(minWidth: 32, minHeight: 28)
+                                .background(i <= cut ? AnyShapeStyle(t.accent.opacity(i == cut ? 1 : 0.55)) : AnyShapeStyle(t.soft.opacity(0.13)),
+                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .id(i)
+                        .accessibilityIdentifier("settle.row." + String(r.num))
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .onAppear { proxy.scrollTo(cut, anchor: .center) }
+            .onChange(of: cut) { _, k in withAnimation(.snappy) { proxy.scrollTo(k, anchor: .center) } }
+        }
+    }
+
+    /// the row the payment stops at: number, description, date and amount, on one line
+    private func chosenLine(_ r: OpenRow) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.to.line").font(.system(size: 11, weight: .bold)).foregroundStyle(t.accent)
+            Text(r.desc.isEmpty ? "—" : r.desc).font(AppFont.medium(13)).foregroundStyle(t.ink).lineLimit(1)
+            Spacer(minLength: 6)
+            Text(Money.persianDigits("\(r.date.jy)/\(r.date.jm)/\(r.date.jd)") + " · " + Money.persianDigits(Money.format(r.toman)))
+                .font(AppFont.caption).foregroundStyle(t.soft).lineLimit(1)
         }
     }
 
