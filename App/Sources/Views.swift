@@ -850,8 +850,8 @@ struct SettleView: View {
                         }), in: 0...Double(open.count - 1), step: 1)
                         .tint(t.accent)
                         .accessibilityIdentifier("settle.gauge")
-                        rowStrip
                     }
+                    rowStrip              // also with one open row: it shows which row the payment covers
                     chosenLine(c)
                     if balance != 0 {
                         Text((balance > 0 ? "قابل پرداخت شامل بدهی قبلی " : "قابل پرداخت با کسر بستانکاری قبلی ") + Fmt.toman(abs(balance)) + " است.")
