@@ -37,6 +37,11 @@ struct LedgerRowVM: Identifiable {
     let cardId: String?
     let partyId: String?
     var itemCount = 0
+    /// «ردیف صفر» (۰.۱ … ۰.۹): kept before row 1 and never counted (see PreRowOps); nil for every ordinary row
+    var preIndex: Int? = nil
+    var isPre: Bool { preIndex != nil }
+    /// «۱۲» or «۰.۳»
+    var numberText: String { preIndex.map(PreRowOps.label) ?? Money.persianDigits(number) }
     enum Kind { case expense, tankhah, commission, reward }
 }
 
@@ -338,6 +343,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// «ردیف صفر» of one ledger (۰.۱ …), in their order. Not part of `rows(accountId:)`, so no total, sum or chart
+    /// built from those rows can count them.
+    func preRows(accountId: String) -> [LedgerRowVM] {
+        PreRowOps.rows(state, accountId: accountId).enumerated().map { i, e in
+            let d = ImportAnalyzer.date(e["date"])
+            let rid = e["id"]?.idString ?? ""
+            return LedgerRowVM(id: "pre-" + rid, rowId: rid, number: 0, desc: e["desc"]?.stringValue ?? "", dateValue: d,
+                               date: Money.persianDigits("\(d.jy)/\(d.jm)/\(d.jd)"), toman: ImportAnalyzer.toman(e), kind: .expense,
+                               isLinked: false, category: e["category"]?.stringValue ?? "",
+                               subcategory: e["subcategory"]?.stringValue ?? "", payMethod: e["payMethod"]?.stringValue,
+                               cardId: e["cardId"]?.idString, partyId: nil, preIndex: i + 1)
+        }
+    }
+
     // MARK: changes (each one saved in one transaction)
 
     /// Stage 3: the end-of-day backup is written 2 s after the last change, in the background, from a snapshot of the
@@ -413,6 +432,13 @@ final class AppModel: ObservableObject {
     func add(_ input: ExpenseInput) -> Bool { run { try LedgerOps.addExpense(state, input).state } }
     func edit(rowId: String, _ input: ExpenseInput) -> Bool { run { try LedgerOps.editExpense(state, id: rowId, input) } }
     func delete(rowId: String) -> Bool { run({ try LedgerOps.deleteExpense(state, id: rowId) }, undoMessage: "حذف شد") }
+    func addPreRow(_ input: ExpenseInput) -> Bool { run { try PreRowOps.add(state, input).state } }
+    func editPreRow(rowId: String, _ input: ExpenseInput) -> Bool {
+        run { try PreRowOps.edit(state, accountId: input.accountId, id: rowId, input) }
+    }
+    func deletePreRow(accountId: String, rowId: String) -> Bool {
+        run({ try PreRowOps.delete(state, accountId: accountId, id: rowId) }, undoMessage: "حذف شد")
+    }
     /// several rows at once («انتخاب» → «حذف»): one change, one undo
     func deleteRows(_ ids: [String]) -> Bool {
         run({ try LedgerOps.deleteExpenses(state, ids: ids) }, undoMessage: Money.persianDigits(ids.count) + " ردیف حذف شد")

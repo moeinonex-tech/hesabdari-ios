@@ -17,6 +17,7 @@ struct LedgerRowLine: View {
     }
 
     private var dot: Color {
+        if row.isPre { return t.soft }
         switch row.kind {
         // a commission row looks the same whether the app made it (payment) or it was entered by hand:
         // the colour of the «کمیسیون» category, purple when it has none
@@ -26,7 +27,9 @@ struct LedgerRowLine: View {
         case .expense: return color ?? (row.category.trimmingCharacters(in: .whitespaces) == "کمیسیون" ? .purple : t.accent)
         }
     }
-    private var amountColor: Color { row.kind == .tankhah ? t.success : (row.kind == .reward ? t.reward : t.ink) }
+    private var amountColor: Color {
+        row.isPre ? t.soft : (row.kind == .tankhah ? t.success : (row.kind == .reward ? t.reward : t.ink))
+    }
 
     private var detailedBody: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -34,7 +37,10 @@ struct LedgerRowLine: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.desc.isEmpty ? "—" : row.desc).font(AppFont.medium(14)).foregroundStyle(t.ink).lineLimit(1)
                 HStack(spacing: 5) {
-                    if row.kind == .tankhah {
+                    if row.isPre {
+                        CategoryTag(text: "ردیف صفر · جزو جمع نیست", color: t.soft)
+                        if !row.category.isEmpty { CategoryTag(text: row.category, color: t.soft, light: true) }
+                    } else if row.kind == .tankhah {
                         CategoryTag(text: "تنخواه", color: t.success)
                     } else if row.kind == .reward {
                         CategoryTag(text: "پاداش", color: t.reward)
@@ -47,7 +53,7 @@ struct LedgerRowLine: View {
                 }
                 .lineLimit(1)
                 HStack(spacing: 6) {
-                    Text("#" + Money.persianDigits(row.number)).monospacedDigit()
+                    Text("#" + row.numberText).monospacedDigit()
                     Text(row.date)
                     PayGlyph(method: row.payMethod)
                     if row.isLinked { Image(systemName: "link").font(.system(size: 10)) }
@@ -79,6 +85,7 @@ struct LedgerRowLine: View {
                     if let p = payTitle(row.payMethod) { Text("· " + p) }
                     if row.kind == .tankhah { Text("تنخواه").foregroundStyle(t.success) }
                     if row.kind == .reward { Text("پاداش · بدون کمیسیون").foregroundStyle(t.reward) }
+                    if row.isPre { Text("ردیف " + row.numberText + " · جزو جمع نیست") }
                     if row.isLinked { Image(systemName: "link") }
                 }
                 .font(AppFont.caption)
@@ -390,13 +397,19 @@ struct LedgerHomeView: View {
         if !subs.isEmpty {
             cards.append(DeckCard("subcategories", "تفکیک زیردسته‌ها", "chart.bar") { SubcategoryChartCard(slices: subs, model: model, scope: a.name, items: items) })
         }
-        // every row, newest first; 5 visible, the rest scroll inside the card or unfold
-        let all = Array(model.rows(accountId: a.id).reversed())
+        // every row, newest first; 5 visible, the rest scroll inside the card or unfold. The «ردیف صفر» rows (۰.۱ …)
+        // come last, under their own label, after row 1 (they are before it), and count in no month sum.
+        let main = Array(model.rows(accountId: a.id).reversed())
+        let pre = Array(model.preRows(accountId: a.id).reversed())
+        let all = main + pre
         cards.append(DeckCard("transactions", "تراکنش‌ها", "list.bullet.rectangle") {
-            RowsCard(title: "تراکنش‌ها", total: Fmt.count(all.count) + " ردیف", rows: all, date: \.dateValue,
-                     amount: { $0.kind == .tankhah ? 0 : $0.toman }, empty: "هنوز تراکنشی ثبت نشده",
+            RowsCard(title: "تراکنش‌ها",
+                     total: Fmt.count(main.count) + " ردیف" + (pre.isEmpty ? "" : " + " + Fmt.count(pre.count) + " ردیف صفر"),
+                     rows: all, date: \.dateValue,
+                     amount: { $0.kind == .tankhah || $0.isPre ? 0 : $0.toman }, empty: "هنوز تراکنشی ثبت نشده",
                      export: { await model.ledgerPDF(accountId: a.id, range: nil, withBudget: false,
-                                                     fileName: Self.rowsPDFName(a.name)) }) { r in
+                                                     fileName: Self.rowsPDFName(a.name)) },
+                     tail: (label: "ردیف‌های صفر — جزو جمع نیستند", isTail: { (r: LedgerRowVM) in r.isPre })) { r in
                 ledgerRow(r, colors)
             }
         })
@@ -417,7 +430,27 @@ struct LedgerHomeView: View {
         return "ردیف هزینه های پروژه " + safe + " تا " + day
     }
 
+    @ViewBuilder
     private func ledgerRow(_ r: LedgerRowVM, _ colors: [String: Color]) -> some View {
+        if r.isPre { preRow(r) } else { mainRow(r, colors) }
+    }
+
+    /// «ردیف صفر»: edit or delete only (never picked, copied or summed)
+    private func preRow(_ r: LedgerRowVM) -> some View {
+        LedgerRowLine(row: r, color: nil, detailed: true)
+            .opacity(picked.isEmpty ? 1 : 0.45)
+            .contentShape(Rectangle())
+            .onTapGesture { if picked.isEmpty { guarded(r) { sheet = .edit(r) } } }
+            .contextMenu {
+                Button { guarded(r) { sheet = .edit(r) } } label: { Label("ویرایش", systemImage: "pencil") }
+                Button(role: .destructive) {
+                    guarded(r) { if let id = accountId, model.deletePreRow(accountId: id, rowId: r.rowId) { Haptics.warning() } }
+                } label: { Label("حذف", systemImage: "trash") }
+            }
+            .accessibilityIdentifier("pre." + r.numberText)
+    }
+
+    private func mainRow(_ r: LedgerRowVM, _ colors: [String: Color]) -> some View {
         let selecting = !picked.isEmpty
         let on = picked.contains(r.rowId)
         return HStack(spacing: 8) {

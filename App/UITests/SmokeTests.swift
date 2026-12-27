@@ -592,6 +592,67 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(labelled("UITest cement").waitForExistence(timeout: 5), "the new row is not in the list")
     }
 
+    /// «ردیف صفر»: the hidden door (hold the form's title), the row is numbered ۰.۱ after row 1 of the list, and no total
+    /// moves (the tankhah remainder of the main card stays −700,000); delete from its menu
+    func testZeroRowOutsideTotals() {
+        tap(app.buttons["دفتر حساب"].firstMatch, "dock ledger")
+        let box = app.descendants(matching: .any).matching(identifier: "ledger.tankhahRemaining").firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 6), "main card")
+        func expect(_ e: XCUIElement, _ figure: String, _ step: String, timeout: TimeInterval = 15) {
+            let ok = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", figure), object: e)
+            XCTAssertEqual(XCTWaiter().wait(for: [ok], timeout: timeout), .completed, "\(step): \(e.label)")
+        }
+        expect(box, "−۷۰۰.۰۰۰", "start")
+
+        let add = labelled("ثبت هزینه یا تنخواه")
+        for _ in 0..<3 where !(add.exists && add.isHittable) { app.swipeUp() }
+        tap(add, "open form")
+        let title = app.descendants(matching: .any).matching(identifier: "form.title").firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "form title")
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "ledger.kind").firstMatch.exists, "a normal form first")
+        let header = labelled("ردیف صفر (۰.۱ تا ۰.۹)")
+        for _ in 0..<3 where !header.exists {
+            title.press(forDuration: 1.2)
+            _ = header.waitForExistence(timeout: 3)
+        }
+        if !header.exists { dumpTree("zero-row door") }
+        XCTAssertTrue(header.exists, "holding the title did not open «ردیف صفر»")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "ledger.kind").firstMatch.exists, "no kind picker")
+        shot("zero-row-form")
+        let desc = app.textFields["شرح"].firstMatch
+        desc.tap(); desc.typeText("UITest zero row")
+        let amount = app.textFields["amount"].firstMatch
+        amount.tap(); amount.typeText("500000")
+        tap(app.buttons["ذخیره"].firstMatch, "save zero row")
+        sleep(2)
+        alive("after save")
+        expect(box, "−۷۰۰.۰۰۰", "the zero row is not in the expenses")
+
+        // in the transactions card, after row 1, numbered ۰.۱
+        let all = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "همه")).firstMatch
+        if all.waitForExistence(timeout: 5) { bringAboveDock(all); all.tap(); sleep(1) }
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND NOT (label CONTAINS %@)", "UITest zero row", "«")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 6), "the zero row is not in the list")
+        XCTAssertTrue(labelled("#۰.۱").exists, "number ۰.۱")
+        XCTAssertTrue(labelled("ردیف‌های صفر — جزو جمع نیستند").exists, "its label in the list")
+        bringAboveDock(row)
+        shot("zero-row-list")
+
+        // its menu has only edit and delete
+        let del = app.buttons["حذف"].firstMatch
+        for _ in 0..<3 where !del.exists {
+            row.press(forDuration: 1.6)
+            if del.waitForExistence(timeout: 3) { break }
+            if app.buttons["انصراف"].exists { app.buttons["انصراف"].firstMatch.tap(); sleep(1) }
+            bringAboveDock(row)
+        }
+        XCTAssertFalse(app.buttons["انتخاب"].exists, "a zero row is never picked")
+        tap(del, "delete zero row")
+        sleep(2)
+        XCTAssertFalse(labelled("UITest zero row").exists, "the zero row is still there")
+        expect(box, "−۷۰۰.۰۰۰", "after delete")
+    }
+
     /// «مانده تنخواه» on the ledger's main card: −700,000 for the fixture (tankhah 7,000,000; expenses 7,700,000, as in
     /// the PDF), and it follows add, edit and delete at once
     func testTankhahRemainingOnLedgerCard() {

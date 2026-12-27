@@ -57,6 +57,12 @@ public enum ExportBuilder {
         list = filter(list, range)
         if !includeLinked { list = list.filter { $0["linked"] == nil || ($0["linked"]?.isNull ?? false) } }
         var rows: [[ExportCell]] = [["تاریخ", "نوع", "دسته", "توضیحات", "مبلغ (تومان)", "مبلغ (ریال)"].map { .text($0) }]
+        // «ردیف صفر» (۰.۱ …) first, before row 1; never in the total below
+        for (i, e) in PreRowOps.rows(st, accountId: accountId).enumerated() where range?.contains(ImportAnalyzer.date(e["date"])) ?? true {
+            let t = ImportAnalyzer.toman(e)
+            rows.append([.text(dateText(ImportAnalyzer.date(e["date"]))), .text("ردیف " + PreRowOps.label(i + 1) + " — جزو جمع نیست"),
+                         .text(e["category"]?.stringValue ?? ""), .text(e["desc"]?.stringValue ?? ""), .number(t), .number(t * 10)])
+        }
         let s = sorted(list)
         for e in s {
             let t = ImportAnalyzer.toman(e)

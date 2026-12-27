@@ -269,9 +269,11 @@ extension AppModel {
     }
 
     /// web pdfBuildColumns + pdfRowHtml
-    private func expenseTable(_ records: [JSONValue], showPay: Bool)
+    /// `pre`: the ledger's «ردیف صفر» (number, row) — printed first, before row 1, marked «جزو جمع نیست»; the caller
+    /// never adds them to the total
+    private func expenseTable(_ records: [JSONValue], pre: [(Int, JSONValue)] = [], showPay: Bool)
         -> (cols: [ReportHTML.Column], rows: [(cells: [String], cls: String)], legend: [(String, String)]) {
-        let hasSub = records.contains { e in
+        let hasSub = (records + pre.map(\.1)).contains { e in
             !(e["subcategory"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces).isEmpty
                 || (e["items"]?.arrayValue ?? []).contains { !($0["subcategory"]?.stringValue ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
         }
@@ -281,7 +283,20 @@ extension AppModel {
         cols.append(.init(cls: "c-desc", title: "توضیحات"))
         cols.append(.init(cls: "c-amt", title: "مبلغ (تومان)"))
         var used: [(String, String)] = []
-        let rows = records.enumerated().map { i, e -> (cells: [String], cls: String) in
+        func payCell(_ e: JSONValue) -> String {
+            guard let p = Self.payMethod(e) else { return "" }
+            if !used.contains(where: { $0.1 == p.label }) { used.append((p.icon, p.label)) }
+            return "<span class=\"ic\">" + (ReportHTML.icons[p.icon] ?? "") + "</span><span class=\"pay-label\">" + p.label + "</span>"
+        }
+        let preRows = pre.map { n, e -> (cells: [String], cls: String) in
+            var cells = [PreRowOps.label(n), Self.pdfDate(ImportAnalyzer.date(e["date"])), catHTML(e, "category")]
+            if hasSub { cells.append(catHTML(e, "subcategory")) }
+            if showPay { cells.append(payCell(e)) }
+            cells.append(descHTML(e) + " <span class=\"pre-note\">جزو جمع نیست</span>")
+            cells.append(Money.persianDigits(Money.format(ImportAnalyzer.toman(e))))
+            return (cells, " pre")
+        }
+        let rows = preRows + records.enumerated().map { i, e -> (cells: [String], cls: String) in
             let tankhah = e["type"]?.stringValue == "tankhah"
             let reward = !tankhah && (e["reward"]?.isTruthy ?? false)
             var cells = [Money.persianDigits(i + 1), Self.pdfDate(ImportAnalyzer.date(e["date"])),
@@ -329,7 +344,10 @@ extension AppModel {
         let all = (state["expenses"]?.arrayValue ?? []).filter { $0["accountId"]?.idString == accountId }
         let list = sortedRecords(range.map { r in all.filter { r.contains(ImportAnalyzer.date($0["date"])) } } ?? all)
         let total = list.filter { $0["type"]?.stringValue != "tankhah" }.reduce(0) { $0 + ImportAnalyzer.toman($1) }
-        let t = expenseTable(list, showPay: true)
+        // «ردیف صفر» (۰.۱ …): above row 1, never in `total` or any card below
+        let pre = PreRowOps.rows(state, accountId: accountId).enumerated().map { ($0.offset + 1, $0.element) }
+            .filter { range?.contains(ImportAnalyzer.date($0.1["date"])) ?? true }
+        let t = expenseTable(list, pre: pre, showPay: true)
         var cards: [ReportHTML.Card] = []
         // web tankhahRemainingInfo: the whole ledger
         // (the same numbers as the ledger's main card: AccountOps.tankhahRemaining)

@@ -349,6 +349,8 @@ struct ExpenseFormView: View {
 
     @State private var isTankhah = false
     @State private var isReward = false
+    /// «ردیف صفر» (۰.۱ … ۰.۹): opened by holding the title (a hidden door — rarely used, so no button for it)
+    @State private var isPre = false
     @State private var desc = ""
     @State private var category = ""
     @State private var subcategory = ""
@@ -378,10 +380,10 @@ struct ExpenseFormView: View {
     @State private var tkDue = AppModel.today
 
     private var isCommission: Bool { editing?.kind == .commission }
-    private var isMulti: Bool { itemCount > 1 && !isTankhah && !isReward && !isCommission && !makesCheck }
+    private var isMulti: Bool { itemCount > 1 && !isTankhah && !isReward && !isCommission && !makesCheck && !isPre }
     private var multiCheck: Bool { makesCheck && checkCount > 1 }
-    private var makesCheck: Bool { editing == nil && !isTankhah && !isReward && payMethod == .check }
-    private var makesNasiyeh: Bool { editing == nil && !isTankhah && !isReward && payMethod == .nasiyeh }
+    private var makesCheck: Bool { editing == nil && !isTankhah && !isReward && !isPre && payMethod == .check }
+    private var makesNasiyeh: Bool { editing == nil && !isTankhah && !isReward && !isPre && payMethod == .nasiyeh }
     /// 0 هزینه · 1 تنخواه · 2 پاداش
     private var kindBinding: Binding<Int> {
         Binding(get: { isTankhah ? 1 : (isReward ? 2 : 0) }, set: { k in
@@ -396,15 +398,26 @@ struct ExpenseFormView: View {
 
     var body: some View {
         Form {
-            if editing == nil && !isTankhah && !isReward {
+            if editing == nil && !isTankhah && !isReward && !isPre {
                 NotesImportLink(model: model, ledgerAccountId: accountId) { dismiss() }
             }
-            if editing == nil {
+            if editing == nil && !isPre {
                 Segmented(selection: kindBinding, [(0, "هزینه"), (1, "تنخواه"), (2, "پاداش")])
                     .accessibilityIdentifier("ledger.kind")
             }
 
-            if isCommission {
+            if isPre {
+                Section {
+                    TextField("شرح", text: $desc)
+                    SuggestField(title: "نوع هزینه", text: $category, suggestions: model.ledgerCategories, dedupe: true)
+                    SuggestField(title: "زیردسته", text: $subcategory, suggestions: model.subcategories(of: category), dedupe: true)
+                } header: {
+                    Label("ردیف صفر (۰.۱ تا ۰.۹)", systemImage: "0.circle")
+                } footer: {
+                    Text("این ردیف قبل از ردیف ۱ می‌نشیند و هیچ‌وقت با هزینه‌های دفتر حساب نمی‌شود: نه در جمع کل، نه در کمیسیون، تنخواه، گزارش‌ها و نمودارها. در PDF و اکسل بالای جدول با برچسب «جزو جمع نیست» می‌آید. نوع هزینه و زیردسته اختیاری است؛ حداکثر ۹ ردیف."
+                         + (editing == nil ? " برای برگشتن به ثبت عادی، دوباره عنوان بالا را نگه دارید." : ""))
+                }
+            } else if isCommission {
                 // a commission payment: every field is editable
                 Section {
                     TextField("شرح", text: $desc, axis: .vertical).lineLimit(1...4)
@@ -527,9 +540,18 @@ struct ExpenseFormView: View {
                 }
             }
         }
-        .navigationTitle(editing != nil ? "ویرایش" : (template != nil ? "ثبت مشابه" : "ثبت جدید"))
+        .navigationTitle(titleText)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            // the hidden door: hold the title of a new row to switch to «ردیف صفر» (and back)
+            ToolbarItem(placement: .principal) {
+                Text(titleText).font(AppFont.bold(16)).foregroundStyle(isPre ? Color.secondary : Color.primary)
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration: 0.6) { if editing == nil { togglePre() } }
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("form.title")
+            }
             ToolbarItem(placement: .cancellationAction) { Button("انصراف") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) { Button("ذخیره") { save() }.bold() }
         }
@@ -537,10 +559,32 @@ struct ExpenseFormView: View {
         .onChange(of: makesCheck) { _, check in if check && itemCount > 1 { itemCountBinding.wrappedValue = 1 } }
     }
 
+    private var titleText: String {
+        if isPre { return editing != nil ? "ویرایش ردیف صفر" : "ردیف صفر" }
+        return editing != nil ? "ویرایش" : (template != nil ? "ثبت مشابه" : "ثبت جدید")
+    }
+
+    private func togglePre() {
+        if !isPre && model.preRows(accountId: accountId).count >= PreRowOps.maxCount {
+            Haptics.warning()
+            model.errorMessage = PreRowOps.fullMessage
+            return
+        }
+        withAnimation(.snappy) {
+            isPre.toggle()
+            if isPre {
+                isTankhah = false; isReward = false
+                if itemCount > 1 { itemCountBinding.wrappedValue = 1 }
+                if payMethod == .check || payMethod == .nasiyeh { payMethod = .hamrahbank }
+            }
+        }
+        Haptics.success()
+    }
+
     /// New rows: every method (check / nasiyeh create linked reminders). Edits keep the row's own method selectable.
     private var methods: [PayMethod] {
         var list = PayMethod.available(forTankhah: isTankhah)
-        if editing != nil || isReward { list.removeAll { $0 == .check || $0 == .nasiyeh } }
+        if editing != nil || isReward || isPre { list.removeAll { $0 == .check || $0 == .nasiyeh } }
         if let m = editing?.payMethod.flatMap(PayMethod.init(rawValue:)), !list.contains(m) { list.append(m) }
         return list
     }
@@ -549,6 +593,7 @@ struct ExpenseFormView: View {
         guard !loaded else { return }
         loaded = true
         if let r = editing {
+            isPre = r.isPre
             isTankhah = r.kind == .tankhah
             isReward = r.kind == .reward
             desc = r.desc; category = r.category; subcategory = r.subcategory
@@ -611,6 +656,14 @@ struct ExpenseFormView: View {
     }
 
     private func save() {
+        if isPre {
+            let input = ExpenseInput(accountId: accountId, isTankhah: false, desc: desc, category: category, subcategory: subcategory,
+                                     toman: Fmt.parseAmount(amount), date: date, payMethod: payMethod,
+                                     cardId: payMethod.usesCard ? cardId : nil, partyId: nil)
+            let ok = editing.map { model.editPreRow(rowId: $0.rowId, input) } ?? model.addPreRow(input)
+            if ok { Haptics.success(); dismiss() }
+            return
+        }
         var input = ExpenseInput(accountId: accountId, isTankhah: isTankhah, desc: desc, category: category,
                                  subcategory: subcategory, toman: Fmt.parseAmount(amount), date: date,
                                  payMethod: payMethod, cardId: payMethod.usesCard ? cardId : nil,

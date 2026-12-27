@@ -278,7 +278,7 @@ struct PayGlyph: View {
 // MARK: - rows card (web floating list): 5 rows visible, scroll inside, unfold to all; newest first, month separators
 
 struct RowsCardEntry<Row: Identifiable>: Identifiable {
-    enum Kind { case month(String, Int), row(Row) }
+    enum Kind { case month(String, Int), label(String), row(Row) }
     let id: String
     let kind: Kind
 }
@@ -292,6 +292,8 @@ struct RowsCard<Row: Identifiable, RowView: View>: View {
     let empty: String
     /// PDF of these rows (no budget card — that is only in the reports tab)
     var export: (() async -> ExportFile?)? = nil
+    /// rows at the end that stand apart (the ledger's «ردیف صفر»): one label above them, no month headers or sums
+    var tail: (label: String, isTail: (Row) -> Bool)? = nil
     @ViewBuilder let rowView: (Row) -> RowView
     @State private var open = false
     @State private var position = ScrollPosition(edge: .top)
@@ -304,17 +306,24 @@ struct RowsCard<Row: Identifiable, RowView: View>: View {
     private let visibleRows = 4
 
     init(title: String, total: String, rows: [Row], date: @escaping (Row) -> JalaliDate, amount: @escaping (Row) -> Int,
-         empty: String, export: (() async -> ExportFile?)? = nil, @ViewBuilder rowView: @escaping (Row) -> RowView) {
+         empty: String, export: (() async -> ExportFile?)? = nil, tail: (label: String, isTail: (Row) -> Bool)? = nil,
+         @ViewBuilder rowView: @escaping (Row) -> RowView) {
         self.title = title; self.total = total; self.rows = rows; self.date = date; self.amount = amount
-        self.empty = empty; self.export = export; self.rowView = rowView
+        self.empty = empty; self.export = export; self.tail = tail; self.rowView = rowView
     }
 
     private var entries: [RowsCardEntry<Row>] {
         var out: [RowsCardEntry<Row>] = []
         var last: (Int, Int)?
         var monthTotals: [String: Int] = [:]
-        for r in rows { let d = date(r); monthTotals["\(d.jy)-\(d.jm)", default: 0] += amount(r) }
+        for r in rows where !(tail?.isTail(r) ?? false) { let d = date(r); monthTotals["\(d.jy)-\(d.jm)", default: 0] += amount(r) }
+        var tailStarted = false
         for r in rows {
+            if let tail, tail.isTail(r) {
+                if !tailStarted { tailStarted = true; out.append(RowsCardEntry(id: "tail", kind: .label(tail.label))) }
+                out.append(RowsCardEntry(id: "r\(r.id)", kind: .row(r)))
+                continue
+            }
             let d = date(r)
             if last == nil || last! != (d.jy, d.jm) {
                 last = (d.jy, d.jm)
@@ -331,7 +340,7 @@ struct RowsCard<Row: Identifiable, RowView: View>: View {
         var h: CGFloat = 0, n = 0
         for x in e {
             switch x.kind {
-            case .month: h += Self.headH
+            case .month, .label: h += Self.headH
             case .row: h += Self.rowH; n += 1
             }
             if let l = limit, n == l { break }
@@ -420,6 +429,12 @@ struct RowsCard<Row: Identifiable, RowView: View>: View {
                         Text(name).font(AppFont.bold(12)).foregroundStyle(t.accent)
                         Rectangle().fill(t.accent.opacity(0.25)).frame(height: 1)
                         Text(Money.persianDigits(Money.format(sum))).font(AppFont.medium(11)).foregroundStyle(t.soft)
+                    }
+                    .frame(height: Self.headH)
+                case .label(let name):
+                    HStack(spacing: 8) {
+                        Text(name).font(AppFont.bold(12)).foregroundStyle(t.soft)
+                        Rectangle().fill(t.soft.opacity(0.3)).frame(height: 1)
                     }
                     .frame(height: Self.headH)
                 case .row(let r):
