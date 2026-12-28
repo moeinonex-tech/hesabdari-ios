@@ -18,6 +18,10 @@ on:
         description: "Only these UI tests (comma-separated names, e.g. testA,testB); empty = all. Never uploads."
         type: string
         default: ""
+      intel:
+        description: "Archive and upload on the Intel mac (when the arm64 queue is full)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -151,8 +155,8 @@ jobs:
       vars.TESTFLIGHT_ENABLED == 'true' &&
       (github.event_name == 'push' || (inputs.testflight && inputs.only == '')) &&
       (inputs.skip_tests || (needs.core-tests.result == 'success' && needs.ui-smoke.result == 'success'))
-    runs-on: macos-26
-    timeout-minutes: 45
+    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: 75
     env:
       BUNDLE_ID: ${{ vars.BUNDLE_ID }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
